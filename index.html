@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#F5F5F2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Kroky</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23141413'/%3E%3Cpath d='M16 43l10-12 8 8 14-18' fill='none' stroke='%23ffffff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app">
+    <!-- Úvodné nastavenie / správa tokenu -->
+    <section class="card setup-card" id="setupView" hidden>
+      <div class="setup-head">
+        <h1>Pripojenie tabuľky</h1>
+        <p class="setup-sub">URL aj token sa uložia výhradne lokálne do tohto prehliadača.</p>
+      </div>
+
+      <form class="setup-form" id="setupForm" autocomplete="off">
+        <label class="field">
+          <span class="field-label">Apps Script Web App URL (končí na /exec)</span>
+          <input
+            class="manual-input"
+            id="apiUrlInput"
+            type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          >
+        </label>
+
+        <label class="field">
+          <span class="field-label">Tajný token (min. 32 znakov)</span>
+          <input
+            class="manual-input"
+            id="tokenInput"
+            type="password"
+            placeholder="Vlož token z PropertiesService"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          >
+        </label>
+
+        <p class="setup-error" id="setupError" hidden></p>
+
+        <button class="btn-solid" id="setupSaveBtn" type="submit">Uložiť a pripojiť</button>
+        <button class="btn-ghost" id="setupCancelBtn" type="button" hidden>Späť</button>
+        <button class="btn-danger-ghost" id="setupClearBtn" type="button" hidden>Vymazať uložený token z mobilu</button>
+      </form>
+    </section>
+
+    <!-- Hlavná obrazovka počítadla -->
+    <div class="main-view" id="appView" hidden>
+      <header class="topbar">
+        <div class="status">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Načítavam tabuľku…</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" id="settingsBtn" type="button" aria-label="Nastavenia">Nastavenia</button>
+          <button class="icon-btn" id="refreshBtn" type="button">Obnoviť</button>
+        </div>
+      </header>
+
+      <div class="segmented" role="tablist">
+        <button class="seg-btn active" id="tabToday" type="button">Dnes</button>
+        <button class="seg-btn" id="tabYesterday" type="button">Včera</button>
+      </div>
+
+      <section class="card hero-card">
+        <div class="date-label">
+          <span id="dateLabel">—</span>
+          <span class="row-pill" id="rowPill">riadok —</span>
+        </div>
+
+        <div class="count-wrap">
+          <div class="count" id="stepCount">0</div>
+          <div class="unit">krokov</div>
+        </div>
+
+        <div class="track">
+          <div class="fill" id="progressFill"></div>
+        </div>
+
+        <div class="progress-meta">
+          <span id="progressStatus">Cieľ: 10 000</span>
+          <strong id="progressPct">0 %</strong>
+        </div>
+      </section>
+
+      <div class="btn-groups">
+        <div class="grid-4">
+          <button class="step-btn primary" type="button" data-delta="100">+100</button>
+          <button class="step-btn primary" type="button" data-delta="200">+200</button>
+          <button class="step-btn primary" type="button" data-delta="500">+500</button>
+          <button class="step-btn primary" type="button" data-delta="1000">+1 000</button>
+        </div>
+        <div class="grid-4">
+          <button class="step-btn secondary minus" type="button" data-delta="-100">−100</button>
+          <button class="step-btn secondary minus" type="button" data-delta="-200">−200</button>
+          <button class="step-btn secondary minus" type="button" data-delta="-500">−500</button>
+          <button class="step-btn secondary minus" type="button" data-delta="-1000">−1 000</button>
+        </div>
+      </div>
+
+      <section class="card card-compact">
+        <div class="section-title">Presný počet (prepis hodnoty)</div>
+        <form class="manual-row" id="manualForm" autocomplete="off">
+          <input class="manual-input" id="manualInput" type="number" inputmode="numeric" min="0" max="100000" step="1" placeholder="Napr. 10450">
+          <button class="save-btn" id="saveManualBtn" type="submit">Uložiť</button>
+        </form>
+      </section>
+
+      <section class="card card-recent">
+        <div class="section-title">Posledných 7 dní</div>
+        <div class="recent-grid" id="recentGrid"></div>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
