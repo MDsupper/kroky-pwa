@@ -90,6 +90,8 @@ const el = {
   stepButtons: Array.from(document.querySelectorAll('.step-btn')),
 
   panelDay: document.getElementById('panelDay'),
+  dayDateLabel: document.getElementById('dayDateLabel'),
+  dayStatusPill: document.getElementById('dayStatusPill'),
   dayStripGrid: document.getElementById('dayStripGrid'),
   weightHint: document.getElementById('weightHint'),
   weightValueBtn: document.getElementById('weightValueBtn'),
@@ -574,7 +576,7 @@ function renderStepsPanel(day) {
   } else {
     const missing = state.goal - day.steps;
     el.progressStatus.className = '';
-    el.progressStatus.textContent = 'Chýba ' + formatNum(missing) + ' krokov';
+    el.progressStatus.textContent = 'z cieľa ' + formatNum(state.goal) + ' · chýba ' + formatNum(missing);
   }
 
   const controlsReady = state.hasSnapshot;
@@ -681,11 +683,26 @@ function renderRecentChart() {
   el.recentGrid.appendChild(hitRow);
 }
 
-function renderDayPanel() {
+function renderDayPanel(activeDay) {
   if (!state.dayDraft || state.dayDraft._key !== state.activeKey) {
     loadDayDraft(true);
   }
   const draft = state.dayDraft;
+  const currentDay = activeDay || getEffectiveDay(state.activeKey);
+
+  if (el.dayDateLabel) {
+    el.dayDateLabel.textContent = currentDay.label;
+  }
+  if (el.dayStatusPill) {
+    const missing = getMissingFields(currentDay);
+    if (missing.length === 0) {
+      el.dayStatusPill.textContent = 'Kompletné';
+      el.dayStatusPill.className = 'day-status-pill complete';
+    } else {
+      el.dayStatusPill.textContent = 'Chýba: ' + missing.join(', ');
+      el.dayStatusPill.className = 'day-status-pill incomplete';
+    }
+  }
 
   // 7-day chip strip
   el.dayStripGrid.innerHTML = '';
