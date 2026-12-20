@@ -86,6 +86,7 @@ const el = {
   progressStatus: document.getElementById('progressStatus'),
   progressPct: document.getElementById('progressPct'),
   recentGrid: document.getElementById('recentGrid'),
+  chartGoalLabel: document.getElementById('chartGoalLabel'),
   stepButtons: Array.from(document.querySelectorAll('.step-btn')),
 
   panelDay: document.getElementById('panelDay'),
@@ -585,52 +586,99 @@ function renderStepsPanel(day) {
 
 function renderRecentChart() {
   el.recentGrid.innerHTML = '';
+  const goalVal = Math.max(1, state.goal || 10000);
+  if (el.chartGoalLabel) {
+    el.chartGoalLabel.textContent = formatNum(goalVal);
+  }
   if (!state.recentKeys.length) return;
 
   const items = state.recentKeys.map(k => getEffectiveDay(k));
-  const maxVal = Math.max(state.goal, ...items.map(d => d.steps || 0), 1);
+
+  const bgRow = document.createElement('div');
+  bgRow.className = 'recent-bg-row';
+  bgRow.setAttribute('aria-hidden', 'true');
+
+  const valsRow = document.createElement('div');
+  valsRow.className = 'recent-vals-row';
+  valsRow.setAttribute('aria-hidden', 'true');
+
+  const barsBand = document.createElement('div');
+  barsBand.className = 'recent-bars-band';
+  barsBand.setAttribute('aria-hidden', 'true');
+
+  const goalLine = document.createElement('div');
+  goalLine.className = 'chart-goal-line';
+  barsBand.appendChild(goalLine);
+
+  const daysRow = document.createElement('div');
+  daysRow.className = 'recent-days-row';
+  daysRow.setAttribute('aria-hidden', 'true');
+
+  const hitRow = document.createElement('div');
+  hitRow.className = 'recent-hit-row';
 
   items.forEach(item => {
-    const col = document.createElement('button');
-    col.type = 'button';
-    col.className = 'bar-col' + (item.key === state.activeKey ? ' selected' : '');
-    col.setAttribute('aria-label', item.label + ': ' + formatNum(item.steps) + ' krokov');
+    const isSelected = item.key === state.activeKey;
+    const isGoalMet = item.steps >= goalVal;
+
+    const bgCell = document.createElement('div');
+    bgCell.className = 'bar-col-bg' + (isSelected ? ' selected' : '');
+    bgRow.appendChild(bgCell);
 
     const valEl = document.createElement('div');
-    valEl.className = 'bar-val';
+    valEl.className = 'bar-val' + (isSelected ? ' selected' : '');
     valEl.textContent = formatCompact(item.steps);
+    valsRow.appendChild(valEl);
 
     const slot = document.createElement('div');
     slot.className = 'bar-slot';
 
     const track = document.createElement('div');
-    track.className = 'bar-track';
+    track.className = 'bar-track' + (isSelected ? ' selected' : '');
 
     const fill = document.createElement('div');
     let fillCls = 'bar-fill';
     if (item.steps > 0) fillCls += ' has-steps';
-    if (item.steps >= state.goal) fillCls += ' goal-met';
+    if (isGoalMet) fillCls += ' goal-met';
     fill.className = fillCls;
-    const hPct = item.steps > 0 ? Math.max(6, Math.round((item.steps / maxVal) * 100)) : 0;
+
+    let hPct = 0;
+    if (item.steps > 0) {
+      if (isGoalMet) {
+        hPct = 100;
+      } else {
+        // Strop je cieľ (napr. 10 000): 6 500 -> presne 65 %, pod cieľom max 99 %
+        hPct = Math.min(99, Math.round((item.steps / goalVal) * 100));
+      }
+    }
     fill.style.height = hPct + '%';
+
+    track.appendChild(fill);
+    slot.appendChild(track);
+    barsBand.appendChild(slot);
 
     const dayEl = document.createElement('div');
     dayEl.className = 'bar-day' + (item.isToday ? ' today' : '');
     dayEl.textContent = item.dayShort;
+    daysRow.appendChild(dayEl);
 
-    track.appendChild(fill);
-    slot.appendChild(track);
-    col.appendChild(valEl);
-    col.appendChild(slot);
-    col.appendChild(dayEl);
-
-    col.addEventListener('click', () => {
+    const hitBtn = document.createElement('button');
+    hitBtn.type = 'button';
+    hitBtn.className = 'bar-hit';
+    hitBtn.setAttribute('aria-label', item.label + ': ' + formatNum(item.steps) + ' krokov');
+    hitBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    hitBtn.addEventListener('click', () => {
       switchActiveDate(item.key);
       vibrate(8);
     });
-
-    el.recentGrid.appendChild(col);
+    hitRow.appendChild(hitBtn);
   });
+
+  el.recentGrid.appendChild(bgRow);
+  el.recentGrid.appendChild(valsRow);
+  el.recentGrid.appendChild(barsBand);
+  el.recentGrid.appendChild(daysRow);
+  el.recentGrid.appendChild(hitRow);
 }
 
 function renderDayPanel() {

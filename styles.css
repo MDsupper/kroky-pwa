@@ -509,54 +509,106 @@ body {
   font-weight: 500;
 }
 
-.recent-grid {
+.goal-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-legend-line {
+  width: 14px;
+  height: 0;
+  border-top: 1.5px dashed rgba(24, 106, 75, 0.72);
+  display: inline-block;
+}
+
+.hint-sep {
+  color: #C7C6BF;
+}
+
+.recent-chart {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 0 4px;
+}
+
+.recent-bg-row,
+.recent-hit-row {
+  position: absolute;
+  inset: 0;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 5px;
-  align-items: end;
-  height: 114px;
-  padding-top: 2px;
 }
 
-.bar-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  gap: 4px;
-  border: none;
-  background: transparent;
-  padding: 2px 1px 3px;
+.recent-bg-row {
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bar-col-bg {
   border-radius: 9px;
-  cursor: pointer;
-  touch-action: manipulation;
-  color: inherit;
+  background: transparent;
+  transition: background 0.12s ease;
 }
 
-.bar-col:active {
-  background: var(--surface-subtle);
-}
-
-.bar-col.selected {
+.bar-col-bg.selected {
   background: var(--surface-subtle);
   box-shadow: inset 0 0 0 1.5px rgba(20, 20, 19, 0.22);
 }
 
+.recent-vals-row,
+.recent-days-row {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  pointer-events: none;
+}
+
+.recent-bars-band {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  height: 76px;
+  pointer-events: none;
+}
+
+.chart-goal-line {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: -1px;
+  border-top: 1.5px dashed rgba(24, 106, 75, 0.65);
+  z-index: 2;
+  pointer-events: none;
+}
+
 .bar-val {
   font-size: 10px;
+  line-height: 1.25;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-align: center;
 }
 
-.bar-col.selected .bar-val {
+.bar-val.selected {
   color: var(--ink);
   font-weight: 600;
 }
 
 .bar-slot {
-  flex: 1;
+  position: relative;
+  z-index: 1;
   width: 100%;
+  height: 100%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -566,21 +618,21 @@ body {
   width: 100%;
   max-width: 24px;
   height: 100%;
-  border-radius: 6px;
+  border-radius: 3px 3px 5px 5px;
   background: #EAE9E3;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
 }
 
-.bar-col.selected .bar-track {
+.bar-track.selected {
   background: #DFDED7;
 }
 
 .bar-fill {
   width: 100%;
   min-height: 0;
-  border-radius: 4px 4px 0 0;
+  border-radius: 3px 3px 0 0;
   background: var(--ink);
   transition: height 0.25s ease, background 0.25s ease;
 }
@@ -591,16 +643,36 @@ body {
 
 .bar-fill.goal-met {
   background: var(--accent);
+  border-radius: 2px 2px 0 0;
 }
 
 .bar-day {
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--ink-muted);
+  text-align: center;
 }
 
 .bar-day.today {
   color: var(--ink);
+}
+
+.recent-hit-row {
+  z-index: 3;
+}
+
+.bar-hit {
+  border: none;
+  background: transparent;
+  padding: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bar-hit:active {
+  background: rgba(20, 20, 19, 0.05);
 }
 
 /* Deň tab */
