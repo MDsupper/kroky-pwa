@@ -70,6 +70,7 @@ const el = {
   setupCancelBtn: document.getElementById('setupCancelBtn'),
   setupClearBtn: document.getElementById('setupClearBtn'),
 
+  appScroll: document.getElementById('appScroll'),
   appView: document.getElementById('appView'),
   statusDot: document.getElementById('statusDot'),
   statusText: document.getElementById('statusText'),
@@ -502,6 +503,7 @@ function showSetup(errorMessage, canCancel) {
   el.appView.hidden = true;
   el.bottomNav.hidden = true;
   el.setupView.hidden = false;
+  document.body.classList.add('setup-open');
 
   el.apiUrlInput.value = state.config ? state.config.apiUrl : el.apiUrlInput.value;
   el.tokenInput.value = '';
@@ -523,6 +525,7 @@ function showApp() {
   el.setupView.hidden = true;
   el.appView.hidden = false;
   el.bottomNav.hidden = false;
+  document.body.classList.remove('setup-open');
 }
 
 function setSync(text, kind) {
@@ -1207,6 +1210,7 @@ function switchTab(tab) {
     closeSimpleEditor(false);
   }
   state.activeTab = tab;
+  if (el.appScroll) el.appScroll.scrollTop = 0;
   render();
 }
 

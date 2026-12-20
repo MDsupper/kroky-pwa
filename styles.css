@@ -11,10 +11,9 @@
   --saving-bg: #FEF6E7;
   --danger: #B42318;
   --danger-bg: #FEF3F2;
-  --radius-lg: 22px;
-  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-md: 13px;
   --radius-sm: 10px;
-  --nav-height: 69px;
 }
 
 * {
@@ -29,19 +28,14 @@
 html,
 body {
   width: 100%;
-  overflow-x: hidden;
-  font-style: normal;
-}
-
-body {
+  height: 100%;
   margin: 0;
-  padding: max(12px, env(safe-area-inset-top)) 14px calc(var(--nav-height) + 20px + env(safe-area-inset-bottom));
-  min-height: 100dvh;
+  padding: 0;
+  overflow: hidden;
   background: var(--bg);
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  display: flex;
-  justify-content: center;
+  font-style: normal;
 }
 
 button,
@@ -56,30 +50,71 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
+/* Fixný shell presne podľa viditeľného viewportu — žiadny nesúlad 100dvh vs bottom-nav */
+.app-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--bg);
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: max(6px, env(safe-area-inset-top)) 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+body.setup-open .app-scroll {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+}
+
 .app {
   width: 100%;
   max-width: 420px;
   min-width: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
 .main-view {
-  flex: 1;
+  flex: 1 0 auto;
   width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .tab-panel {
-  flex: 1;
+  flex: 1 0 auto;
   width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+
+.panel-day {
+  gap: 6px;
 }
 
 .mode-panel {
@@ -87,7 +122,7 @@ input:focus-visible {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 6px;
 }
 
 /* 1. Horný riadok */
@@ -97,6 +132,7 @@ input:focus-visible {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 40px;
 }
 
 .topbar-actions {
@@ -131,12 +167,12 @@ input:focus-visible {
 .dot.error { background: var(--danger); }
 
 .icon-btn {
-  min-height: 48px;
+  min-height: 40px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
   border-radius: var(--radius-sm);
-  padding: 0 10px;
+  padding: 0 11px;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
@@ -154,9 +190,9 @@ input:focus-visible {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   background: #E8E7E1;
-  padding: 4px;
+  padding: 3px;
   border-radius: var(--radius-md);
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
 }
@@ -165,19 +201,23 @@ input:focus-visible {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
 }
 
+.mode-segmented {
+  background: #E8E7E1;
+}
+
 .activity-segmented {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .seg-btn {
-  min-height: 48px;
+  min-height: 38px;
   min-width: 0;
   border: none;
   background: transparent;
   color: var(--ink-muted);
   font-size: 13.5px;
   font-weight: 600;
-  padding: 8px 6px;
+  padding: 6px 6px;
   border-radius: 10px;
   cursor: pointer;
   touch-action: manipulation;
@@ -207,7 +247,7 @@ input:focus-visible {
 
 /* Upozornenie na neúplný včerajšok */
 .missing-banner {
-  min-height: 48px;
+  min-height: 38px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -216,7 +256,7 @@ input:focus-visible {
   background: var(--saving-bg);
   color: #7D5308;
   border-radius: var(--radius-sm);
-  padding: 8px 12px;
+  padding: 6px 12px;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
@@ -253,24 +293,29 @@ input:focus-visible {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 16px 18px;
+  padding: 14px 16px;
 }
 
 .hero-card {
-  padding: 16px 18px;
+  padding: 15px 16px 14px;
 }
 
 .card-recent {
-  padding: 14px 16px 12px;
+  padding: 13px 15px 11px;
 }
 
 .card-strip {
-  padding: 6px 6px;
+  padding: 4px 5px;
   border-radius: var(--radius-md);
 }
 
 .day-card {
-  padding: 13px 14px;
+  padding: 7px 12px;
+  border-radius: 16px;
+}
+
+.activity-card {
+  padding: 8px 12px;
 }
 
 .setup-card {
@@ -360,11 +405,11 @@ input:focus-visible {
 
 /* Karta krokov */
 .date-label {
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ink-muted);
   font-weight: 500;
   margin-bottom: 4px;
-  min-height: 18px;
+  min-height: 17px;
 }
 
 .count-wrap {
@@ -376,7 +421,7 @@ input:focus-visible {
 }
 
 .count-btn {
-  min-height: 52px;
+  min-height: 50px;
   display: inline-flex;
   align-items: baseline;
   gap: 7px;
@@ -439,7 +484,7 @@ input:focus-visible {
 }
 
 .progress-meta {
-  margin-top: 9px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -460,13 +505,13 @@ input:focus-visible {
   font-weight: 600;
 }
 
-/* 5. Ovládacie tlačidlá krokov — ukotvené k spodku obsahu cez margin-top: auto */
+/* 5. Ovládacie tlačidlá krokov — ukotvené presne nad flex spodnou navigáciou */
 .steps-controls {
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 4px;
+  gap: 7px;
+  padding-top: 8px;
 }
 
 .grid-4 {
@@ -534,12 +579,12 @@ input:focus-visible {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
 }
 
 .section-title {
-  margin: 0 0 9px;
-  font-size: 11.5px;
+  margin: 0 0 8px;
+  font-size: 11px;
   line-height: 1.2;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -562,21 +607,24 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 9px;
+  margin-bottom: 5px;
+  min-height: 14px;
 }
 
 .suggestion-pill {
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1.2;
   color: #7D5308;
   background: var(--saving-bg);
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .value-subtle {
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.2;
   color: var(--ink-muted);
   font-weight: 500;
   white-space: nowrap;
@@ -606,7 +654,7 @@ input:focus-visible {
 .recent-chart {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   min-width: 0;
 }
@@ -637,7 +685,7 @@ input:focus-visible {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  height: 82px;
+  height: 92px;
   padding-top: 2px;
 }
 
@@ -709,8 +757,8 @@ input:focus-visible {
 }
 
 .bar-day-btn {
-  min-height: 24px;
-  padding: 2px 0;
+  min-height: 22px;
+  padding: 1px 0;
   border: none;
   background: transparent;
   border-radius: 6px;
@@ -732,7 +780,7 @@ input:focus-visible {
   font-weight: 700;
 }
 
-/* Obrazovka Deň — výber dňa v týždni */
+/* Obrazovka Deň — kompaktný výber dňa v týždni */
 .strip-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -740,17 +788,17 @@ input:focus-visible {
 }
 
 .strip-btn {
-  min-height: 52px;
+  min-height: 44px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
   border: 1px solid transparent;
   background: transparent;
-  border-radius: 10px;
-  padding: 5px 2px;
+  border-radius: 9px;
+  padding: 3px 2px;
   cursor: pointer;
   touch-action: manipulation;
   color: var(--ink-muted);
@@ -766,12 +814,14 @@ input:focus-visible {
 }
 
 .strip-day {
-  font-size: 10.5px;
+  font-size: 10px;
+  line-height: 1.15;
   font-weight: 600;
 }
 
 .strip-num {
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.2;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -781,6 +831,7 @@ input:focus-visible {
   height: 5px;
   border-radius: 50%;
   background: var(--saving);
+  margin-top: 1px;
 }
 
 .strip-dot.complete {
@@ -795,15 +846,16 @@ input:focus-visible {
   background: #F5B849;
 }
 
-/* Režim Jednoduché — veľké súhrnné karty */
+/* Režim Jednoduché — veľké súhrnné karty, všetky + Aktivita bez scrollovania */
 .simple-metric-card {
   width: 100%;
-  min-height: 76px;
-  padding: 15px 16px;
+  min-height: 60px;
+  padding: 10px 14px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
@@ -824,18 +876,20 @@ input:focus-visible {
 .simple-card-left {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
 .simple-card-title {
-  font-size: 15.5px;
+  font-size: 15px;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--ink);
 }
 
 .simple-card-hint {
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.2;
   color: var(--ink-muted);
 }
 
@@ -851,8 +905,8 @@ input:focus-visible {
 }
 
 .simple-card-value {
-  font-size: 26px;
-  line-height: 1.1;
+  font-size: 24px;
+  line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -864,7 +918,7 @@ input:focus-visible {
 }
 
 .simple-card-unit {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-muted);
 }
@@ -873,10 +927,10 @@ input:focus-visible {
   display: inline-flex;
   align-self: center;
   color: #9E9D97;
-  padding-left: 2px;
+  padding-left: 1px;
 }
 
-/* Režim Podrobné — steppery */
+/* Režim Podrobné — kompaktné steppery s dokonale vycentrovaným textom */
 .stepper-row {
   display: grid;
   grid-template-columns: repeat(2, 46px) minmax(0, 1fr) repeat(2, 46px);
@@ -885,7 +939,7 @@ input:focus-visible {
 }
 
 .mini-step-btn {
-  min-height: 48px;
+  min-height: 44px;
   min-width: 0;
   border: 1px solid var(--border);
   background: var(--surface-subtle);
@@ -898,6 +952,9 @@ input:focus-visible {
   touch-action: manipulation;
   padding: 0 2px;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .mini-step-btn:active {
@@ -906,20 +963,26 @@ input:focus-visible {
 }
 
 .value-btn {
-  min-height: 48px;
+  min-height: 44px;
   min-width: 0;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
   border-radius: var(--radius-sm);
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.value-inner {
+  display: inline-flex;
   align-items: baseline;
   justify-content: center;
   gap: 3px;
-  cursor: pointer;
-  touch-action: manipulation;
-  padding: 0 4px;
-  white-space: nowrap;
 }
 
 .value-btn:active {
@@ -935,33 +998,37 @@ input:focus-visible {
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1;
 }
 
 .value-unit {
   font-size: 11.5px;
   font-weight: 500;
   color: var(--ink-muted);
+  line-height: 1;
 }
 
 .rating-row {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
+  gap: 6px;
 }
 
 .rating-btn {
-  min-height: 48px;
+  min-height: 44px;
   min-width: 0;
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   color: var(--ink);
   border-radius: var(--radius-sm);
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .rating-btn.active {
@@ -978,11 +1045,11 @@ input:focus-visible {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 6px;
 }
 
 .chip-btn {
-  min-height: 48px;
+  min-height: 40px;
   min-width: 0;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -996,6 +1063,9 @@ input:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .chip-btn.active {
@@ -1010,12 +1080,12 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 30px;
+  padding: 4px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink-muted);
 }
@@ -1038,24 +1108,21 @@ input:focus-visible {
   color: var(--danger);
 }
 
-/* Bottom sheet editor pre režim Jednoduché — ukotvený nad spodnou navigáciou */
+/* Bottom sheet editor — absolútne vo vnútri .stage = 0 px nad spodnou navigáciou na každom mobile */
 .sheet-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  position: absolute;
+  inset: 0;
   background: rgba(20, 20, 19, 0.34);
   z-index: 25;
 }
 
 .editor-sheet {
-  position: fixed;
+  position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  bottom: 0;
   width: min(100%, 420px);
-  max-height: calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom) - 16px);
+  max-height: calc(100% - 12px);
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1097,8 +1164,8 @@ input:focus-visible {
 .editor-value-btn {
   min-height: 48px;
   display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  align-items: center;
+  justify-content: center;
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1107,6 +1174,12 @@ input:focus-visible {
   cursor: pointer;
   touch-action: manipulation;
   flex-shrink: 0;
+}
+
+.editor-value-inner {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
 .editor-value-btn:active {
@@ -1122,7 +1195,7 @@ input:focus-visible {
 
 .editor-value {
   font-size: 26px;
-  line-height: 1.1;
+  line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -1170,12 +1243,7 @@ input:focus-visible {
   background: #E2E1DA;
 }
 
-.editor-action-btn.is-active {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #FFFFFF;
-}
-
+.editor-action-btn.is-active,
 .editor-action-btn.is-positive {
   background: var(--ink);
   border-color: var(--ink);
@@ -1199,19 +1267,15 @@ input:focus-visible {
   background: var(--surface-subtle);
 }
 
-/* Spodná navigácia: vždy 2 rovnako široké stĺpce vedľa seba */
+/* Spodná navigácia v normálnom flex toku — nikdy nemôže prekryť obsah */
 .bottom-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(245, 245, 242, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  flex: 0 0 auto;
+  width: 100%;
+  background: rgba(245, 245, 242, 0.98);
   border-top: 1px solid var(--border);
   display: flex;
   justify-content: center;
-  padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
+  padding: 7px 14px calc(8px + env(safe-area-inset-bottom));
   z-index: 35;
 }
 
@@ -1225,11 +1289,11 @@ input:focus-visible {
 
 .nav-btn {
   position: relative;
-  min-height: 50px;
-  height: 50px;
+  min-height: 48px;
+  height: 48px;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
   display: inline-flex;
@@ -1352,12 +1416,12 @@ input:focus-visible {
   flex: 1;
 }
 
-/* Toast */
+/* Toast ukotvený nad spodnou navigáciou vo vnútri .stage */
 .toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: calc(var(--nav-height) + 12px + env(safe-area-inset-bottom));
-  transform: translateX(-50%) translateY(16px);
+  bottom: 10px;
+  transform: translateX(-50%) translateY(14px);
   background: var(--ink);
   color: #FFFFFF;
   font-size: 13px;
@@ -1370,7 +1434,7 @@ input:focus-visible {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
-  max-width: calc(100vw - 28px);
+  max-width: calc(100% - 28px);
   z-index: 40;
 }
 
@@ -1382,8 +1446,8 @@ input:focus-visible {
 
 body.editor-open .toast {
   bottom: auto;
-  top: calc(max(12px, env(safe-area-inset-top)) + 6px);
-  transform: translateX(-50%) translateY(-16px);
+  top: calc(max(8px, env(safe-area-inset-top)) + 4px);
+  transform: translateX(-50%) translateY(-14px);
 }
 
 body.editor-open .toast.show {
@@ -1391,7 +1455,7 @@ body.editor-open .toast.show {
 }
 
 .toast-undo {
-  min-height: 36px;
+  min-height: 34px;
   border: none;
   background: rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
@@ -1408,11 +1472,26 @@ body.editor-open .toast.show {
   background: rgba(255, 255, 255, 0.28);
 }
 
-@media (min-width: 400px) {
-  .day-card {
-    padding: 14px 16px;
+/* Extra dýchacie miesto na vyšších displejoch (napr. Pixel / iPhone Pro Max) bez zmeny 1-screen fitu */
+@media (min-height: 820px) {
+  .main-view {
+    gap: 8px;
   }
 
+  .panel-day {
+    gap: 7px;
+  }
+
+  .mode-panel {
+    gap: 7px;
+  }
+
+  .simple-metric-card {
+    min-height: 64px;
+  }
+}
+
+@media (min-width: 400px) {
   .stepper-row {
     grid-template-columns: repeat(2, 48px) minmax(0, 1fr) repeat(2, 48px);
     gap: 6px;
