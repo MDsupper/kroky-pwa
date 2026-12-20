@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'kroky-shell-v5';
+const CACHE_NAME = 'kroky-shell-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -14,7 +14,14 @@ const CORE_ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(CORE_ASSETS))
+      .then(cache => Promise.all(
+        CORE_ASSETS.map(url =>
+          fetch(new Request(url, { cache: 'reload' })).then(res => {
+            if (!res.ok) throw new Error('Failed to cache ' + url);
+            return cache.put(url, res);
+          })
+        )
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -36,7 +43,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (including shortcut URLs like ./?quick=add1000) fallback to cached ./index.html offline
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)

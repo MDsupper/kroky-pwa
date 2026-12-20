@@ -3,11 +3,13 @@
 const STORAGE_CONFIG_KEY = 'steps_pwa_config_v1';
 const STORAGE_SNAPSHOT_KEY = 'steps_pwa_snapshot_v2';
 const STORAGE_QUEUE_KEY = 'steps_pwa_queue_v2';
+const STORAGE_DAY_MODE_KEY = 'steps_pwa_day_mode_v1';
 
 const MIN_TOKEN_LENGTH = 32;
 const AUTO_REFRESH_MS = 60000;
 const REQUEST_TIMEOUT_MS = 20000;
 const UNDO_WINDOW_MS = 6000;
+const DAY_CONFIRM_MS = 2600;
 const TIMEZONE = 'Europe/Bratislava';
 
 const DAYS_SK = ['', 'Pondelok', 'Utorok', 'Streda', 'Štvrtok', 'Piatok', 'Sobota', 'Nedeľa'];
@@ -37,6 +39,7 @@ const state = {
   recentKeys: [],
   activeKey: null,
   activeTab: 'steps',
+  dayMode: 'simple',
   serverDays: {},
   defaults: { weight: null, sleepDuration: '8:00', sleepQuality: null, restingHr: null },
   queue: [],
@@ -48,9 +51,13 @@ const state = {
   lastLoadedAt: 0,
   syncText: 'Načítavam…',
   syncKind: 'idle',
-  dayDraft: null,
-  dayDirtyKeys: new Set(),
-  modalMode: null
+  daySaveFlashText: '',
+  daySaveFlashTimer: null,
+  editorField: null,
+  editorTriggerEl: null,
+  modalMode: null,
+  overlayStack: [],
+  ignoringPopState: false
 };
 
 const el = {
@@ -90,9 +97,26 @@ const el = {
   stepButtons: Array.from(document.querySelectorAll('.step-btn')),
 
   panelDay: document.getElementById('panelDay'),
-  dayDateLabel: document.getElementById('dayDateLabel'),
-  dayStatusPill: document.getElementById('dayStatusPill'),
   dayStripGrid: document.getElementById('dayStripGrid'),
+  modeSimpleBtn: document.getElementById('modeSimpleBtn'),
+  modeDetailedBtn: document.getElementById('modeDetailedBtn'),
+  daySimpleView: document.getElementById('daySimpleView'),
+  dayDetailedView: document.getElementById('dayDetailedView'),
+
+  simpleCards: Array.from(document.querySelectorAll('.simple-metric-card')),
+  simpleWeightCard: document.getElementById('simpleWeightCard'),
+  simpleWeightHint: document.getElementById('simpleWeightHint'),
+  simpleWeightValue: document.getElementById('simpleWeightValue'),
+  simpleSleepCard: document.getElementById('simpleSleepCard'),
+  simpleSleepHint: document.getElementById('simpleSleepHint'),
+  simpleSleepValue: document.getElementById('simpleSleepValue'),
+  simpleQualityCard: document.getElementById('simpleQualityCard'),
+  simpleQualityHint: document.getElementById('simpleQualityHint'),
+  simpleQualityValue: document.getElementById('simpleQualityValue'),
+  simpleHrCard: document.getElementById('simpleHrCard'),
+  simpleHrHint: document.getElementById('simpleHrHint'),
+  simpleHrValue: document.getElementById('simpleHrValue'),
+
   weightHint: document.getElementById('weightHint'),
   weightValueBtn: document.getElementById('weightValueBtn'),
   weightValue: document.getElementById('weightValue'),
@@ -104,10 +128,25 @@ const el = {
   hrHint: document.getElementById('hrHint'),
   hrValueBtn: document.getElementById('hrValueBtn'),
   hrValue: document.getElementById('hrValue'),
+
+  dayDateLabel: document.getElementById('dayDateLabel'),
   activityBtns: Array.from(document.querySelectorAll('#activityRow .seg-btn')),
   workoutRow: document.getElementById('workoutRow'),
   workoutBtns: Array.from(document.querySelectorAll('.chip-btn')),
-  saveDayBtn: document.getElementById('saveDayBtn'),
+
+  daySaveStatus: document.getElementById('daySaveStatus'),
+  daySaveDot: document.getElementById('daySaveDot'),
+  daySaveText: document.getElementById('daySaveText'),
+
+  simpleEditorBackdrop: document.getElementById('simpleEditorBackdrop'),
+  simpleEditorSheet: document.getElementById('simpleEditorSheet'),
+  editorTitle: document.getElementById('editorTitle'),
+  editorHint: document.getElementById('editorHint'),
+  editorValueBtn: document.getElementById('editorValueBtn'),
+  editorValue: document.getElementById('editorValue'),
+  editorUnit: document.getElementById('editorUnit'),
+  editorControls: document.getElementById('editorControls'),
+  editorDoneBtn: document.getElementById('editorDoneBtn'),
 
   bottomNav: document.getElementById('bottomNav'),
   navSteps: document.getElementById('navSteps'),
@@ -285,6 +324,15 @@ function showToast(msg, undoInfo) {
   }, undoInfo ? UNDO_WINDOW_MS : 2400);
 }
 
+function flashDaySaved(msg) {
+  state.daySaveFlashText = msg || 'Zmena uložená';
+  clearTimeout(state.daySaveFlashTimer);
+  state.daySaveFlashTimer = setTimeout(() => {
+    state.daySaveFlashText = '';
+    renderDaySaveStatus();
+  }, DAY_CONFIRM_MS);
+}
+
 function normalizeApiUrl(raw) {
   if (typeof raw !== 'string') return null;
   try {
@@ -319,6 +367,21 @@ function saveConfig(cfg) {
     apiUrl: cfg.apiUrl,
     token: cfg.token
   }));
+}
+
+function loadDayMode() {
+  try {
+    const raw = localStorage.getItem(STORAGE_DAY_MODE_KEY);
+    return raw === 'detailed' ? 'detailed' : 'simple';
+  } catch (_) {
+    return 'simple';
+  }
+}
+
+function saveDayMode(mode) {
+  try {
+    localStorage.setItem(STORAGE_DAY_MODE_KEY, mode === 'detailed' ? 'detailed' : 'simple');
+  } catch (_) {}
 }
 
 function loadQueue() {
@@ -419,25 +482,6 @@ function getEffectiveDay(dateKey) {
   return base;
 }
 
-function loadDayDraft(forceReset) {
-  if (!state.activeKey) return;
-  if (!forceReset && state.dayDraft && state.dayDraft._key === state.activeKey && state.dayDirtyKeys.size > 0) {
-    return;
-  }
-  const day = getEffectiveDay(state.activeKey);
-  state.dayDraft = {
-    _key: state.activeKey,
-    weight: day.weight,
-    sleepDuration: day.sleepDuration,
-    sleepQuality: day.sleepQuality,
-    restingHr: day.restingHr,
-    activity: day.activity,
-    training: day.training,
-    workoutLabel: day.workoutLabel
-  };
-  state.dayDirtyKeys.clear();
-}
-
 function getPreviousValue(field) {
   if (!state.activeKey) return state.defaults[field] ?? null;
   const idx = state.recentKeys.indexOf(state.activeKey);
@@ -453,6 +497,8 @@ function getPreviousValue(field) {
 }
 
 function showSetup(errorMessage, canCancel) {
+  closeSimpleEditor(false);
+  closeModal(false);
   el.appView.hidden = true;
   el.bottomNav.hidden = true;
   el.setupView.hidden = false;
@@ -507,27 +553,66 @@ function updateSyncIndicator() {
   }
 }
 
+// Jednotný spodný pás na obrazovke Deň: zobrazuje sa len ako zhodný stav pri synchronizácii/chybe
+// alebo ako krátke potvrdenie hneď po zmene (nikdy nekonkuruje hornému indikátoru).
+function renderDaySaveStatus() {
+  if (state.activeTab !== 'day') return;
+
+  if (state.queue.length > 0 || !navigator.onLine || state.syncKind === 'error') {
+    el.daySaveStatus.hidden = false;
+    el.daySaveText.textContent = state.syncText;
+    const isErr = state.syncKind === 'error';
+    el.daySaveDot.className = 'dot ' + (isErr ? 'error' : 'saving');
+    el.daySaveStatus.className = 'day-save-status ' + (isErr ? 'is-error' : 'is-saving');
+    return;
+  }
+
+  if (state.daySaveFlashText) {
+    el.daySaveStatus.hidden = false;
+    el.daySaveText.textContent = state.daySaveFlashText;
+    el.daySaveDot.className = 'dot ok';
+    el.daySaveStatus.className = 'day-save-status is-confirmed';
+    return;
+  }
+
+  el.daySaveStatus.hidden = true;
+}
+
 function render() {
   if (!state.activeKey) return;
 
-  el.panelSteps.hidden = (state.activeTab !== 'steps');
-  el.panelDay.hidden = (state.activeTab !== 'day');
-  el.navSteps.classList.toggle('active', state.activeTab === 'steps');
-  el.navDay.classList.toggle('active', state.activeTab === 'day');
+  const isSteps = state.activeTab === 'steps';
+  el.panelSteps.hidden = !isSteps;
+  el.panelDay.hidden = isSteps;
+
+  el.navSteps.classList.toggle('active', isSteps);
+  el.navDay.classList.toggle('active', !isSteps);
+  if (isSteps) {
+    el.navSteps.setAttribute('aria-current', 'page');
+    el.navDay.removeAttribute('aria-current');
+  } else {
+    el.navDay.setAttribute('aria-current', 'page');
+    el.navSteps.removeAttribute('aria-current');
+  }
 
   const isToday = state.activeKey === state.todayKey;
   const isYesterday = state.activeKey === state.yesterdayKey;
   const isOther = !isToday && !isYesterday;
 
   el.tabToday.classList.toggle('active', isToday);
+  el.tabToday.setAttribute('aria-pressed', isToday ? 'true' : 'false');
   el.tabYesterday.classList.toggle('active', isYesterday);
+  el.tabYesterday.setAttribute('aria-pressed', isYesterday ? 'true' : 'false');
   el.dateSegmented.classList.toggle('has-other', isOther);
   el.tabOther.hidden = !isOther;
 
   const activeDay = getEffectiveDay(state.activeKey);
   if (isOther) {
     el.tabOther.classList.add('active');
+    el.tabOther.setAttribute('aria-pressed', 'true');
     el.tabOther.textContent = activeDay.dayShort + ' ' + activeDay.shortDate;
+  } else {
+    el.tabOther.setAttribute('aria-pressed', 'false');
   }
 
   const yesterdayDay = state.yesterdayKey ? getEffectiveDay(state.yesterdayKey) : null;
@@ -536,10 +621,7 @@ function render() {
   el.yesterdayDot.hidden = !hasYesterdayMissing;
   el.navDayDot.hidden = !hasYesterdayMissing;
 
-  if (hasYesterdayMissing && state.activeKey === state.todayKey && state.activeTab === 'steps') {
-    el.missingBanner.hidden = false;
-    el.missingBannerText.textContent = 'Včera chýba: ' + yMissing.join(', ');
-  } else if (hasYesterdayMissing && isYesterday && state.activeTab === 'steps' && yMissing.some(f => f !== 'kroky')) {
+  if (isSteps && hasYesterdayMissing && (isToday || (isYesterday && yMissing.some(f => f !== 'kroky')))) {
     el.missingBanner.hidden = false;
     el.missingBannerText.textContent = 'Včera chýba: ' + yMissing.join(', ');
   } else {
@@ -548,10 +630,14 @@ function render() {
 
   updateSyncIndicator();
 
-  if (state.activeTab === 'steps') {
+  if (isSteps) {
     renderStepsPanel(activeDay);
   } else {
     renderDayPanel(activeDay);
+  }
+
+  if (state.editorField && !el.simpleEditorSheet.hidden) {
+    renderSimpleEditorContent(activeDay);
   }
 }
 
@@ -596,49 +682,40 @@ function renderRecentChart() {
 
   const items = state.recentKeys.map(k => getEffectiveDay(k));
 
-  const bgRow = document.createElement('div');
-  bgRow.className = 'recent-bg-row';
-  bgRow.setAttribute('aria-hidden', 'true');
-
   const valsRow = document.createElement('div');
   valsRow.className = 'recent-vals-row';
   valsRow.setAttribute('aria-hidden', 'true');
 
   const barsBand = document.createElement('div');
   barsBand.className = 'recent-bars-band';
-  barsBand.setAttribute('aria-hidden', 'true');
 
   const goalLine = document.createElement('div');
   goalLine.className = 'chart-goal-line';
+  goalLine.setAttribute('aria-hidden', 'true');
   barsBand.appendChild(goalLine);
 
   const daysRow = document.createElement('div');
   daysRow.className = 'recent-days-row';
-  daysRow.setAttribute('aria-hidden', 'true');
-
-  const hitRow = document.createElement('div');
-  hitRow.className = 'recent-hit-row';
 
   items.forEach(item => {
     const isSelected = item.key === state.activeKey;
     const isGoalMet = item.steps >= goalVal;
-
-    const bgCell = document.createElement('div');
-    bgCell.className = 'bar-col-bg' + (isSelected ? ' selected' : '');
-    bgRow.appendChild(bgCell);
 
     const valEl = document.createElement('div');
     valEl.className = 'bar-val' + (isSelected ? ' selected' : '');
     valEl.textContent = formatCompact(item.steps);
     valsRow.appendChild(valEl);
 
-    const slot = document.createElement('div');
-    slot.className = 'bar-slot';
+    const slotBtn = document.createElement('button');
+    slotBtn.type = 'button';
+    slotBtn.className = 'bar-slot-btn' + (isSelected ? ' selected' : '');
+    slotBtn.setAttribute('aria-label', item.label + ': ' + formatNum(item.steps) + ' krokov');
+    slotBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
-    const track = document.createElement('div');
-    track.className = 'bar-track' + (isSelected ? ' selected' : '');
+    const track = document.createElement('span');
+    track.className = 'bar-track';
 
-    const fill = document.createElement('div');
+    const fill = document.createElement('span');
     let fillCls = 'bar-fill';
     if (item.steps > 0) fillCls += ' has-steps';
     if (isGoalMet) fillCls += ' goal-met';
@@ -649,62 +726,50 @@ function renderRecentChart() {
       if (isGoalMet) {
         hPct = 100;
       } else {
-        // Strop je cieľ (napr. 10 000): 6 500 -> presne 65 %, pod cieľom max 99 %
+        // Strop je cieľ (10 000): 6 500 -> presne 65 %, pod cieľom max 99 %
         hPct = Math.min(99, Math.round((item.steps / goalVal) * 100));
       }
     }
     fill.style.height = hPct + '%';
 
     track.appendChild(fill);
-    slot.appendChild(track);
-    barsBand.appendChild(slot);
-
-    const dayEl = document.createElement('div');
-    dayEl.className = 'bar-day' + (item.isToday ? ' today' : '');
-    dayEl.textContent = item.dayShort;
-    daysRow.appendChild(dayEl);
-
-    const hitBtn = document.createElement('button');
-    hitBtn.type = 'button';
-    hitBtn.className = 'bar-hit';
-    hitBtn.setAttribute('aria-label', item.label + ': ' + formatNum(item.steps) + ' krokov');
-    hitBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    hitBtn.addEventListener('click', () => {
+    slotBtn.appendChild(track);
+    slotBtn.addEventListener('click', () => {
       switchActiveDate(item.key);
       vibrate(8);
     });
-    hitRow.appendChild(hitBtn);
+    barsBand.appendChild(slotBtn);
+
+    const dayBtn = document.createElement('button');
+    dayBtn.type = 'button';
+    dayBtn.className = 'bar-day-btn' + (item.isToday ? ' today' : '') + (isSelected ? ' selected' : '');
+    dayBtn.textContent = item.dayShort;
+    dayBtn.setAttribute('aria-label', 'Vybrať ' + item.label);
+    dayBtn.addEventListener('click', () => {
+      switchActiveDate(item.key);
+      vibrate(8);
+    });
+    daysRow.appendChild(dayBtn);
   });
 
-  el.recentGrid.appendChild(bgRow);
   el.recentGrid.appendChild(valsRow);
   el.recentGrid.appendChild(barsBand);
   el.recentGrid.appendChild(daysRow);
-  el.recentGrid.appendChild(hitRow);
 }
 
 function renderDayPanel(activeDay) {
-  if (!state.dayDraft || state.dayDraft._key !== state.activeKey) {
-    loadDayDraft(true);
-  }
-  const draft = state.dayDraft;
-  const currentDay = activeDay || getEffectiveDay(state.activeKey);
+  const day = activeDay || getEffectiveDay(state.activeKey);
+  const isSimple = state.dayMode === 'simple';
 
-  if (el.dayDateLabel) {
-    el.dayDateLabel.textContent = currentDay.label;
-  }
-  if (el.dayStatusPill) {
-    const missing = getMissingFields(currentDay);
-    if (missing.length === 0) {
-      el.dayStatusPill.textContent = 'Kompletné';
-      el.dayStatusPill.className = 'day-status-pill complete';
-    } else {
-      el.dayStatusPill.textContent = 'Chýba: ' + missing.join(', ');
-      el.dayStatusPill.className = 'day-status-pill incomplete';
-    }
-  }
+  el.modeSimpleBtn.classList.toggle('active', isSimple);
+  el.modeSimpleBtn.setAttribute('aria-pressed', isSimple ? 'true' : 'false');
+  el.modeDetailedBtn.classList.toggle('active', !isSimple);
+  el.modeDetailedBtn.setAttribute('aria-pressed', !isSimple ? 'true' : 'false');
 
-  // 7-day chip strip
+  el.daySimpleView.hidden = !isSimple;
+  el.dayDetailedView.hidden = isSimple;
+
+  // 7-dňový výber dňa v týždni
   el.dayStripGrid.innerHTML = '';
   state.recentKeys.forEach(k => {
     const d = getEffectiveDay(k);
@@ -712,6 +777,8 @@ function renderDayPanel(activeDay) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'strip-btn' + (k === state.activeKey ? ' active' : '');
+    btn.setAttribute('aria-label', d.label + (missing.length === 0 ? ', kompletné' : ', chýba: ' + missing.join(', ')));
+    btn.setAttribute('aria-pressed', k === state.activeKey ? 'true' : 'false');
 
     const daySpan = document.createElement('span');
     daySpan.className = 'strip-day';
@@ -723,6 +790,7 @@ function renderDayPanel(activeDay) {
 
     const dotSpan = document.createElement('span');
     dotSpan.className = 'strip-dot ' + (missing.length === 0 ? 'complete' : 'incomplete');
+    dotSpan.setAttribute('aria-hidden', 'true');
 
     btn.appendChild(daySpan);
     btn.appendChild(numSpan);
@@ -734,87 +802,428 @@ function renderDayPanel(activeDay) {
     el.dayStripGrid.appendChild(btn);
   });
 
-  // Weight
+  // Hmotnosť
   const wPrev = getPreviousValue('weight');
-  const wShown = draft.weight !== null && draft.weight !== undefined ? draft.weight : wPrev;
-  const wIsSug = (draft.weight === null || draft.weight === undefined) && wPrev !== null;
+  const wSaved = day.weight !== null && day.weight !== undefined;
+  const wShown = wSaved ? day.weight : wPrev;
+  const wIsSug = !wSaved && wPrev !== null;
+
+  // Spánok
+  const sPrev = getPreviousValue('sleepDuration') || '8:00';
+  const sSaved = Boolean(day.sleepDuration);
+  const sShown = sSaved ? day.sleepDuration : sPrev;
+  const sIsSug = !sSaved;
+
+  // Kvalita spánku
+  const qSaved = day.sleepQuality !== null && day.sleepQuality !== undefined;
+
+  // Pokojový tep
+  const hrPrev = getPreviousValue('restingHr');
+  const hrSaved = day.restingHr !== null && day.restingHr !== undefined;
+  const hrShown = hrSaved ? day.restingHr : hrPrev;
+  const hrIsSug = !hrSaved && hrPrev !== null;
+
+  // Režim Jednoduché — veľké karty
+  el.simpleWeightValue.textContent = formatWeight(wShown);
+  el.simpleWeightValue.classList.toggle('is-suggestion', wIsSug);
+  el.simpleWeightHint.textContent = wIsSug
+    ? 'Návrh · upraviť klepnutím'
+    : 'Upraviť klepnutím';
+  el.simpleWeightHint.classList.toggle('is-suggestion', wIsSug);
+
+  el.simpleSleepValue.textContent = sShown;
+  el.simpleSleepValue.classList.toggle('is-suggestion', sIsSug);
+  el.simpleSleepHint.textContent = sIsSug
+    ? 'Návrh · upraviť klepnutím'
+    : 'Upraviť klepnutím';
+  el.simpleSleepHint.classList.toggle('is-suggestion', sIsSug);
+
+  el.simpleQualityValue.textContent = qSaved ? day.sleepQuality + '/5' : '—';
+  el.simpleQualityValue.classList.toggle('is-suggestion', !qSaved);
+  el.simpleQualityHint.textContent = qSaved ? 'Upraviť klepnutím' : 'Nevyplnené · upraviť';
+  el.simpleQualityHint.classList.toggle('is-suggestion', !qSaved);
+
+  el.simpleHrValue.textContent = hrShown !== null && hrShown !== undefined ? String(hrShown) : '—';
+  el.simpleHrValue.classList.toggle('is-suggestion', hrIsSug);
+  el.simpleHrHint.textContent = hrIsSug
+    ? 'Návrh · upraviť klepnutím'
+    : 'Upraviť klepnutím';
+  el.simpleHrHint.classList.toggle('is-suggestion', hrIsSug);
+
+  el.simpleCards.forEach(card => {
+    card.classList.toggle('is-active', state.editorField === card.dataset.editor);
+    card.disabled = !state.hasSnapshot;
+  });
+
+  // Režim Podrobné — pôvodné ovládanie
   el.weightValue.textContent = formatWeight(wShown);
   el.weightValueBtn.classList.toggle('is-suggestion', wIsSug);
   el.weightHint.hidden = !wIsSug;
-  if (wIsSug) el.weightHint.textContent = 'návrh · ' + formatWeight(wPrev) + ' kg';
+  el.weightHint.textContent = wIsSug ? 'návrh · ' + formatWeight(wPrev) + ' kg' : '';
 
-  // Sleep duration
-  const sPrev = getPreviousValue('sleepDuration') || '8:00';
-  const sShown = draft.sleepDuration || sPrev;
-  const sIsSug = !draft.sleepDuration;
   el.sleepValue.textContent = sShown;
   el.sleepValueBtn.classList.toggle('is-suggestion', sIsSug);
   el.sleepHint.hidden = !sIsSug;
-  if (sIsSug) el.sleepHint.textContent = 'návrh · ' + sPrev;
+  el.sleepHint.textContent = sIsSug ? 'návrh · ' + sPrev : '';
 
-  // Sleep quality
   el.ratingBtns.forEach(btn => {
     const r = parseInt(btn.dataset.rating, 10);
-    btn.classList.toggle('active', draft.sleepQuality === r);
+    const active = day.sleepQuality === r;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.disabled = !state.hasSnapshot;
   });
-  el.qualityHint.textContent = draft.sleepQuality ? draft.sleepQuality + '/5' : 'nevyplnené';
+  el.qualityHint.textContent = qSaved ? day.sleepQuality + '/5' : 'nevyplnené';
 
-  // Resting HR
-  const hrPrev = getPreviousValue('restingHr');
-  const hrShown = draft.restingHr !== null && draft.restingHr !== undefined ? draft.restingHr : hrPrev;
-  const hrIsSug = (draft.restingHr === null || draft.restingHr === undefined) && hrPrev !== null;
   el.hrValue.textContent = hrShown !== null && hrShown !== undefined ? String(hrShown) : '—';
   el.hrValueBtn.classList.toggle('is-suggestion', hrIsSug);
   el.hrHint.hidden = !hrIsSug;
-  if (hrIsSug) el.hrHint.textContent = 'návrh · ' + hrPrev + ' bpm';
+  el.hrHint.textContent = hrIsSug ? 'návrh · ' + hrPrev + ' bpm' : '';
 
-  // Activity & Workout
-  el.activityBtns.forEach(btn => {
-    btn.classList.toggle('active', draft.activity === btn.dataset.activity);
+  document.querySelectorAll('#dayDetailedView .mini-step-btn, #dayDetailedView .value-btn').forEach(btn => {
+    btn.disabled = !state.hasSnapshot;
   });
-  const isStrength = draft.activity === 'Silový trening';
+
+  // Aktivita (spoločná pre oba režimy; Full Body A/B/C len pri silovom tréningu)
+  el.dayDateLabel.textContent = day.shortDate + ' · ' + day.dayShort;
+  el.activityBtns.forEach(btn => {
+    const active = day.activity === btn.dataset.activity;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.disabled = !state.hasSnapshot;
+  });
+
+  const isStrength = day.activity === 'Silový trening';
   el.workoutRow.hidden = !isStrength;
   el.workoutBtns.forEach(btn => {
-    btn.classList.toggle('active', draft.workoutLabel === btn.dataset.workout);
+    const active = day.workoutLabel === btn.dataset.workout;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.disabled = !state.hasSnapshot;
   });
 
-  // Save button state
-  const count = state.dayDirtyKeys.size;
-  el.saveDayBtn.disabled = count === 0 || !state.hasSnapshot;
-  el.saveDayBtn.classList.toggle('is-dirty', count > 0);
-  if (count === 0) {
-    el.saveDayBtn.textContent = 'Všetko uložené';
-  } else if (count === 1) {
-    el.saveDayBtn.textContent = 'Uložiť deň (1 zmena)';
-  } else if (count < 5) {
-    el.saveDayBtn.textContent = 'Uložiť deň (' + count + ' zmeny)';
+  renderDaySaveStatus();
+}
+
+// ---------------------------------------------------------------------------
+// Auto-save pre hodnoty dňa (okamžite uloží cez offline frontu)
+// ---------------------------------------------------------------------------
+function applyDayPatch(patch, toastLabel, flashLabel) {
+  if (!state.hasSnapshot || !state.activeKey) return;
+  const targetKey = state.activeKey;
+  const current = getEffectiveDay(targetKey);
+  const prevFields = {};
+  const keys = Object.keys(patch);
+  let changed = false;
+
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const prevVal = current[k] !== undefined ? current[k] : null;
+    prevFields[k] = prevVal;
+    if (prevVal !== patch[k]) {
+      changed = true;
+    }
+  }
+  if (!changed) return;
+
+  flashDaySaved(flashLabel || 'Uložené');
+  enqueueDayOp(targetKey, patch, prevFields, toastLabel);
+}
+
+function adjustWeight(delta) {
+  if (!state.hasSnapshot) return;
+  const day = getEffectiveDay(state.activeKey);
+  const base = day.weight !== null && day.weight !== undefined
+    ? day.weight
+    : (getPreviousValue('weight') ?? 100);
+  const next = Math.max(30, Math.min(250, Math.round((base + delta) * 10) / 10));
+  vibrate(8);
+  applyDayPatch({ weight: next }, 'Hmotnosť: ' + formatWeight(next) + ' kg', 'Uložené · hmotnosť');
+}
+
+function adjustSleepDuration(deltaMinutes) {
+  if (!state.hasSnapshot) return;
+  const day = getEffectiveDay(state.activeKey);
+  const baseStr = day.sleepDuration || getPreviousValue('sleepDuration') || '8:00';
+  const baseMins = sleepToMinutes(baseStr) ?? 480;
+  const next = minutesToSleep(baseMins + deltaMinutes);
+  vibrate(8);
+  applyDayPatch({ sleepDuration: next }, 'Spánok: ' + next, 'Uložené · spánok');
+}
+
+function toggleSleepQuality(rating) {
+  if (!state.hasSnapshot) return;
+  const day = getEffectiveDay(state.activeKey);
+  const next = (day.sleepQuality === rating) ? null : rating;
+  vibrate(8);
+  applyDayPatch(
+    { sleepQuality: next },
+    next ? 'Kvalita spánku: ' + next + '/5' : 'Kvalita spánku vymazaná',
+    'Uložené · kvalita'
+  );
+}
+
+function adjustRestingHr(delta) {
+  if (!state.hasSnapshot) return;
+  const day = getEffectiveDay(state.activeKey);
+  const base = day.restingHr !== null && day.restingHr !== undefined
+    ? day.restingHr
+    : (getPreviousValue('restingHr') ?? 55);
+  const next = Math.max(30, Math.min(160, base + delta));
+  vibrate(8);
+  applyDayPatch({ restingHr: next }, 'Pokojový tep: ' + next + ' bpm', 'Uložené · tep');
+}
+
+// ---------------------------------------------------------------------------
+// Bottom Sheet Editor pre režim Jednoduché
+// ---------------------------------------------------------------------------
+function openSimpleEditor(field, triggerEl) {
+  if (!state.hasSnapshot || state.dayMode !== 'simple') return;
+  state.editorField = field;
+  state.editorTriggerEl = triggerEl || document.activeElement;
+
+  el.simpleEditorBackdrop.hidden = false;
+  el.simpleEditorSheet.hidden = false;
+  document.body.classList.add('editor-open');
+  renderSimpleEditorContent(getEffectiveDay(state.activeKey));
+  renderDayPanel(getEffectiveDay(state.activeKey));
+
+  pushHistoryOverlay('editor');
+
+  setTimeout(() => {
+    const firstBtn = el.editorControls.querySelector('button');
+    if (firstBtn && typeof firstBtn.focus === 'function') {
+      firstBtn.focus({ preventScroll: true });
+    }
+  }, 30);
+}
+
+function closeSimpleEditor(fromPopState) {
+  if (!state.editorField && el.simpleEditorSheet.hidden) return;
+  const prevTrigger = state.editorTriggerEl;
+  state.editorField = null;
+  state.editorTriggerEl = null;
+
+  el.simpleEditorBackdrop.hidden = true;
+  el.simpleEditorSheet.hidden = true;
+  document.body.classList.remove('editor-open');
+  el.editorControls.innerHTML = '';
+
+  if (state.activeTab === 'day') {
+    renderDayPanel(getEffectiveDay(state.activeKey));
+  }
+
+  if (fromPopState) {
+    removeOverlayFromStack('editor');
   } else {
-    el.saveDayBtn.textContent = 'Uložiť deň (' + count + ' zmien)';
+    popHistoryOverlay('editor');
+  }
+
+  if (prevTrigger && typeof prevTrigger.focus === 'function') {
+    prevTrigger.focus({ preventScroll: true });
   }
 }
 
+function renderSimpleEditorContent(day) {
+  const field = state.editorField;
+  if (!field) return;
+
+  el.editorControls.innerHTML = '';
+  el.editorControls.className = 'editor-controls';
+  el.editorHint.hidden = true;
+  el.editorValue.classList.remove('is-suggestion');
+  el.editorUnit.textContent = '';
+  el.editorValueBtn.disabled = (field === 'sleepQuality');
+
+  if (field === 'weight') {
+    const prev = getPreviousValue('weight');
+    const saved = day.weight !== null && day.weight !== undefined;
+    const shown = saved ? day.weight : prev;
+    el.editorTitle.textContent = 'Hmotnosť';
+    el.editorValue.textContent = formatWeight(shown);
+    el.editorValue.classList.toggle('is-suggestion', !saved && prev !== null);
+    el.editorUnit.textContent = 'kg';
+    el.editorValueBtn.setAttribute('aria-label', 'Zadať presnú hmotnosť');
+    if (!saved && prev !== null) {
+      el.editorHint.textContent = 'Návrh ' + formatWeight(prev) + ' kg';
+      el.editorHint.hidden = false;
+    }
+    [
+      { label: '−0,5', delta: -0.5, pos: false },
+      { label: '−0,1', delta: -0.1, pos: false },
+      { label: '+0,1', delta: 0.1, pos: true },
+      { label: '+0,5', delta: 0.5, pos: true }
+    ].forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'editor-action-btn' + (item.pos ? ' is-positive' : '');
+      btn.textContent = item.label;
+      btn.setAttribute('aria-label', (item.delta > 0 ? 'Zvýšiť hmotnosť o ' : 'Znížiť hmotnosť o ') + Math.abs(item.delta).toString().replace('.', ',') + ' kg');
+      btn.addEventListener('click', () => adjustWeight(item.delta));
+      el.editorControls.appendChild(btn);
+    });
+  } else if (field === 'sleepDuration') {
+    const prev = getPreviousValue('sleepDuration') || '8:00';
+    const saved = Boolean(day.sleepDuration);
+    const shown = saved ? day.sleepDuration : prev;
+    el.editorTitle.textContent = 'Dĺžka spánku';
+    el.editorValue.textContent = shown;
+    el.editorValue.classList.toggle('is-suggestion', !saved);
+    el.editorValueBtn.setAttribute('aria-label', 'Zadať presnú dĺžku spánku');
+    if (!saved) {
+      el.editorHint.textContent = 'Návrh ' + prev;
+      el.editorHint.hidden = false;
+    }
+    [
+      { label: '−30m', delta: -30, pos: false },
+      { label: '−15m', delta: -15, pos: false },
+      { label: '+15m', delta: 15, pos: true },
+      { label: '+30m', delta: 30, pos: true }
+    ].forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'editor-action-btn' + (item.pos ? ' is-positive' : '');
+      btn.textContent = item.label;
+      btn.setAttribute('aria-label', (item.delta > 0 ? 'Predĺžiť spánok o ' : 'Skrátiť spánok o ') + Math.abs(item.delta) + ' minút');
+      btn.addEventListener('click', () => adjustSleepDuration(item.delta));
+      el.editorControls.appendChild(btn);
+    });
+  } else if (field === 'sleepQuality') {
+    const saved = day.sleepQuality !== null && day.sleepQuality !== undefined;
+    el.editorTitle.textContent = 'Kvalita spánku';
+    el.editorValue.textContent = saved ? day.sleepQuality + '/5' : '—';
+    el.editorValue.classList.toggle('is-suggestion', !saved);
+    el.editorValueBtn.setAttribute('aria-label', 'Kvalita spánku');
+    el.editorControls.classList.add('is-rating');
+    for (let r = 1; r <= 5; r++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = day.sleepQuality === r;
+      btn.className = 'editor-action-btn' + (active ? ' is-active' : '');
+      btn.textContent = String(r);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute('aria-label', 'Kvalita ' + r + ' z 5');
+      btn.addEventListener('click', () => toggleSleepQuality(r));
+      el.editorControls.appendChild(btn);
+    }
+  } else if (field === 'restingHr') {
+    const prev = getPreviousValue('restingHr');
+    const saved = day.restingHr !== null && day.restingHr !== undefined;
+    const shown = saved ? day.restingHr : prev;
+    el.editorTitle.textContent = 'Pokojový tep';
+    el.editorValue.textContent = shown !== null && shown !== undefined ? String(shown) : '—';
+    el.editorValue.classList.toggle('is-suggestion', !saved && prev !== null);
+    el.editorUnit.textContent = 'bpm';
+    el.editorValueBtn.setAttribute('aria-label', 'Zadať presný pokojový tep');
+    if (!saved && prev !== null) {
+      el.editorHint.textContent = 'Návrh ' + prev + ' bpm';
+      el.editorHint.hidden = false;
+    }
+    [
+      { label: '−5', delta: -5, pos: false },
+      { label: '−1', delta: -1, pos: false },
+      { label: '+1', delta: 1, pos: true },
+      { label: '+5', delta: 5, pos: true }
+    ].forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'editor-action-btn' + (item.pos ? ' is-positive' : '');
+      btn.textContent = item.label;
+      btn.setAttribute('aria-label', (item.delta > 0 ? 'Zvýšiť pokojový tep o ' : 'Znížiť pokojový tep o ') + Math.abs(item.delta) + ' bpm');
+      btn.addEventListener('click', () => adjustRestingHr(item.delta));
+      el.editorControls.appendChild(btn);
+    });
+  }
+}
+
+// Bezpečná podpora tlačidla Späť pre vnorené panely (editor -> modál)
+function pushHistoryOverlay(name) {
+  try {
+    if (window.history && typeof window.history.pushState === 'function') {
+      state.overlayStack.push(name);
+      window.history.pushState({ krokyOverlay: name }, '');
+    }
+  } catch (_) {}
+}
+
+function removeOverlayFromStack(name) {
+  const idx = state.overlayStack.lastIndexOf(name);
+  if (idx !== -1) {
+    state.overlayStack.splice(idx, 1);
+  }
+}
+
+function popHistoryOverlay(name) {
+  try {
+    const isTop = state.overlayStack.length > 0 && state.overlayStack[state.overlayStack.length - 1] === name;
+    removeOverlayFromStack(name);
+    if (isTop && window.history && window.history.state && window.history.state.krokyOverlay === name) {
+      state.ignoringPopState = true;
+      window.history.back();
+      setTimeout(() => { state.ignoringPopState = false; }, 150);
+    }
+  } catch (_) {
+    state.ignoringPopState = false;
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (state.ignoringPopState) {
+    state.ignoringPopState = false;
+    return;
+  }
+  if (!el.modalBackdrop.hidden) {
+    closeModal(true);
+    return;
+  }
+  if (state.editorField && !el.simpleEditorSheet.hidden) {
+    closeSimpleEditor(true);
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!el.modalBackdrop.hidden) {
+    closeModal(false);
+    return;
+  }
+  if (state.editorField && !el.simpleEditorSheet.hidden) {
+    closeSimpleEditor(false);
+  }
+});
+
 function switchActiveDate(dateKey) {
   if (!dateKey || state.activeKey === dateKey) return;
-  if (state.dayDirtyKeys.size > 0) {
-    showToast('Neuložené zmeny dňa zahodené');
+  if (state.editorField) {
+    closeSimpleEditor(false);
   }
   state.activeKey = dateKey;
-  loadDayDraft(true);
   render();
 }
 
 function switchTab(tab) {
-  state.activeTab = tab;
-  if (tab === 'day') {
-    loadDayDraft(false);
+  if (tab !== 'steps' && tab !== 'day') return;
+  if (state.editorField) {
+    closeSimpleEditor(false);
   }
+  state.activeTab = tab;
   render();
 }
 
-function markDirty(keys) {
-  keys.forEach(k => state.dayDirtyKeys.add(k));
+function switchDayMode(mode) {
+  const next = mode === 'detailed' ? 'detailed' : 'simple';
+  if (state.editorField) {
+    closeSimpleEditor(false);
+  }
+  if (state.dayMode === next) return;
+  state.dayMode = next;
+  saveDayMode(next);
+  renderDayPanel(getEffectiveDay(state.activeKey));
 }
 
+// ---------------------------------------------------------------------------
+// API & offline fronta (nezmenený protokol s Code.gs)
+// ---------------------------------------------------------------------------
 async function apiCall(cfg, payload) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -889,7 +1298,6 @@ function applyServerSnapshot(data) {
   state.hasSnapshot = true;
   rebuildDateWindow(data.todayKey);
   saveSnapshot();
-  loadDayDraft(false);
   render();
 }
 
@@ -898,9 +1306,6 @@ function applyDayResult(dayObj) {
   state.serverDays[dayObj.key] = dayObj;
   state.lastLoadedAt = Date.now();
   saveSnapshot();
-  if (state.dayDirtyKeys.size === 0 && dayObj.key === state.activeKey) {
-    loadDayDraft(true);
-  }
 }
 
 async function loadData(silent) {
@@ -971,6 +1376,45 @@ function enqueueOp(op, undoMeta, toastMessage) {
   if (toastMessage) {
     showToast(toastMessage, undoMeta ? Object.assign({ opId: op.opId }, undoMeta) : null);
   }
+  render();
+  flushQueue();
+}
+
+function enqueueDayOp(dateKey, patch, prevFields, toastMessage) {
+  const tail = state.queue.length > 0 ? state.queue[state.queue.length - 1] : null;
+  let op;
+  let coalesced = false;
+
+  if (tail && tail.action === 'setDay' && tail.dateKey === dateKey && state.inFlightOpId !== tail.opId) {
+    Object.assign(tail.day, patch);
+    tail.opId = genOpId();
+    tail.createdAt = Date.now();
+    op = tail;
+    coalesced = true;
+  } else {
+    op = {
+      opId: genOpId(),
+      createdAt: Date.now(),
+      action: 'setDay',
+      dateKey: dateKey,
+      day: Object.assign({}, patch)
+    };
+    state.queue.push(op);
+  }
+
+  saveQueue();
+  state.retryAttempt = 0;
+
+  if (toastMessage) {
+    showToast(toastMessage, {
+      opId: op.opId,
+      kind: 'setDay',
+      dateKey: dateKey,
+      prevFields: prevFields,
+      coalesced: coalesced
+    });
+  }
+
   render();
   flushQueue();
 }
@@ -1095,9 +1539,14 @@ function handleUndo() {
 
   const idx = state.queue.findIndex(q => q.opId === u.opId);
   if (idx !== -1 && state.inFlightOpId !== u.opId) {
-    state.queue.splice(idx, 1);
+    if (u.kind === 'setDay' && u.coalesced) {
+      Object.assign(state.queue[idx].day, u.prevFields);
+      state.queue[idx].opId = genOpId();
+    } else {
+      state.queue.splice(idx, 1);
+    }
     saveQueue();
-    if (u.kind === 'setDay') loadDayDraft(true);
+    if (u.kind === 'setDay') flashDaySaved('Vrátené späť');
     render();
     showToast('Vrátené späť');
     return;
@@ -1108,42 +1557,21 @@ function handleUndo() {
   } else if (u.kind === 'add' || u.kind === 'set') {
     enqueueOp({ action: 'set', dateKey: u.dateKey, steps: u.prevSteps }, null, 'Vrátené späť');
   } else if (u.kind === 'setDay') {
+    flashDaySaved('Vrátené späť');
     enqueueOp({ action: 'setDay', dateKey: u.dateKey, day: u.prevFields }, null, 'Vrátené späť');
-    loadDayDraft(true);
   }
 }
 
-function handleSaveDay() {
-  if (!state.dayDraft || state.dayDirtyKeys.size === 0) return;
-  const targetKey = state.activeKey;
-  const current = getEffectiveDay(targetKey);
-  const patch = {};
-  const prevFields = {};
-
-  state.dayDirtyKeys.forEach(k => {
-    patch[k] = state.dayDraft[k];
-    prevFields[k] = current[k] !== undefined ? current[k] : null;
-  });
-
-  state.dayDirtyKeys.clear();
-  vibrate(16);
-
-  enqueueOp(
-    { action: 'setDay', dateKey: targetKey, day: patch },
-    { kind: 'setDay', dateKey: targetKey, prevFields: prevFields },
-    'Deň uložený'
-  );
-}
-
-// Modal helpers
+// Modál pre presný vstup čísla / času
 function openModal(mode) {
   state.modalMode = mode;
   el.modalBackdrop.hidden = false;
   el.modalClearBtn.hidden = true;
   el.modalHint.hidden = true;
 
+  const day = getEffectiveDay(state.activeKey);
+
   if (mode === 'steps') {
-    const day = getEffectiveDay(state.activeKey);
     el.modalTitle.textContent = 'Presný počet krokov';
     el.modalInput.inputMode = 'numeric';
     el.modalInput.placeholder = 'Napr. 10450';
@@ -1151,31 +1579,33 @@ function openModal(mode) {
     el.modalHint.textContent = 'Celé číslo od 0 do ' + formatNum(state.maxSteps);
     el.modalHint.hidden = false;
   } else if (mode === 'weight') {
-    const w = state.dayDraft.weight !== null ? state.dayDraft.weight : getPreviousValue('weight');
+    const w = day.weight !== null ? day.weight : getPreviousValue('weight');
     el.modalTitle.textContent = 'Hmotnosť (kg)';
     el.modalInput.inputMode = 'decimal';
-    el.modalInput.placeholder = 'Napr. 103,1';
+    el.modalInput.placeholder = 'Napr. 100,0';
     el.modalInput.value = w !== null ? Number(w).toFixed(1).replace('.', ',') : '';
-    el.modalClearBtn.hidden = (state.dayDraft.weight === null);
+    el.modalClearBtn.hidden = (day.weight === null);
   } else if (mode === 'sleep') {
-    const s = state.dayDraft.sleepDuration || getPreviousValue('sleepDuration') || '8:00';
+    const s = day.sleepDuration || getPreviousValue('sleepDuration') || '8:00';
     el.modalTitle.textContent = 'Dĺžka spánku (H:MM)';
     el.modalInput.inputMode = 'text';
     el.modalInput.placeholder = 'Napr. 7:45';
     el.modalInput.value = s;
     el.modalHint.textContent = 'Zadaj napr. 7:30 alebo 8:15';
     el.modalHint.hidden = false;
-    el.modalClearBtn.hidden = (!state.dayDraft.sleepDuration);
+    el.modalClearBtn.hidden = (!day.sleepDuration);
   } else if (mode === 'hr') {
-    const h = state.dayDraft.restingHr !== null ? state.dayDraft.restingHr : getPreviousValue('restingHr');
+    const h = day.restingHr !== null ? day.restingHr : getPreviousValue('restingHr');
     el.modalTitle.textContent = 'Pokojový tep (bpm)';
     el.modalInput.inputMode = 'numeric';
-    el.modalInput.placeholder = 'Napr. 54';
+    el.modalInput.placeholder = 'Napr. 55';
     el.modalInput.value = h !== null ? String(h) : '';
     el.modalHint.textContent = 'Celé číslo od 30 do 160';
     el.modalHint.hidden = false;
-    el.modalClearBtn.hidden = (state.dayDraft.restingHr === null);
+    el.modalClearBtn.hidden = (day.restingHr === null);
   }
+
+  pushHistoryOverlay('modal');
 
   setTimeout(() => {
     el.modalInput.focus();
@@ -1183,10 +1613,17 @@ function openModal(mode) {
   }, 40);
 }
 
-function closeModal() {
+function closeModal(fromPopState) {
+  if (!state.modalMode && el.modalBackdrop.hidden) return;
   state.modalMode = null;
   el.modalBackdrop.hidden = true;
   el.modalInput.blur();
+
+  if (fromPopState) {
+    removeOverlayFromStack('modal');
+  } else {
+    popHistoryOverlay('modal');
+  }
 }
 
 function handleShortcuts() {
@@ -1196,13 +1633,11 @@ function handleShortcuts() {
     const quickParam = params.get('quick');
     if (!tabParam && !quickParam) return;
 
-    // Okamžite vyčisti URL, aby refresh nezopakoval akciu
     window.history.replaceState({}, document.title, window.location.pathname);
 
     if (tabParam === 'day') {
       state.activeTab = 'day';
       state.activeKey = state.todayKey;
-      loadDayDraft(true);
     }
 
     if (quickParam === 'add1000' && state.hasSnapshot) {
@@ -1284,13 +1719,21 @@ el.missingBanner.addEventListener('click', () => {
     state.activeTab = 'steps';
   } else {
     state.activeTab = 'day';
-    loadDayDraft(true);
   }
   render();
 });
 
 el.navSteps.addEventListener('click', () => switchTab('steps'));
 el.navDay.addEventListener('click', () => switchTab('day'));
+
+el.modeSimpleBtn.addEventListener('click', () => {
+  vibrate(6);
+  switchDayMode('simple');
+});
+el.modeDetailedBtn.addEventListener('click', () => {
+  vibrate(6);
+  switchDayMode('detailed');
+});
 
 el.stepCountBtn.addEventListener('click', () => {
   if (!state.hasSnapshot) return;
@@ -1304,112 +1747,115 @@ el.stepButtons.forEach(btn => {
   });
 });
 
-// Deň controls
-document.querySelectorAll('[data-weight-delta]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const delta = parseFloat(btn.dataset.weightDelta);
-    const base = state.dayDraft.weight !== null ? state.dayDraft.weight : (getPreviousValue('weight') ?? 100);
-    const next = Math.max(30, Math.min(250, Math.round((base + delta) * 10) / 10));
-    state.dayDraft.weight = next;
-    markDirty(['weight']);
+// Karty režimu Jednoduché -> spodný editor
+el.simpleCards.forEach(card => {
+  card.addEventListener('click', () => {
+    if (!state.hasSnapshot) return;
     vibrate(8);
-    renderDayPanel();
+    openSimpleEditor(card.dataset.editor, card);
   });
 });
 
-el.weightValueBtn.addEventListener('click', () => openModal('weight'));
+el.simpleEditorBackdrop.addEventListener('click', () => closeSimpleEditor(false));
+el.editorDoneBtn.addEventListener('click', () => {
+  vibrate(6);
+  closeSimpleEditor(false);
+});
+
+el.editorValueBtn.addEventListener('click', () => {
+  if (!state.editorField) return;
+  if (state.editorField === 'weight') openModal('weight');
+  else if (state.editorField === 'sleepDuration') openModal('sleep');
+  else if (state.editorField === 'restingHr') openModal('hr');
+});
+
+// Ovládanie režimu Podrobné (okamžité automatické uloženie)
+document.querySelectorAll('[data-weight-delta]').forEach(btn => {
+  btn.addEventListener('click', () => adjustWeight(parseFloat(btn.dataset.weightDelta)));
+});
+
+el.weightValueBtn.addEventListener('click', () => {
+  if (!state.hasSnapshot) return;
+  openModal('weight');
+});
 
 document.querySelectorAll('[data-sleep-delta]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const delta = parseInt(btn.dataset.sleepDelta, 10);
-    const baseStr = state.dayDraft.sleepDuration || getPreviousValue('sleepDuration') || '8:00';
-    const baseMins = sleepToMinutes(baseStr) ?? 480;
-    state.dayDraft.sleepDuration = minutesToSleep(baseMins + delta);
-    markDirty(['sleepDuration']);
-    vibrate(8);
-    renderDayPanel();
-  });
+  btn.addEventListener('click', () => adjustSleepDuration(parseInt(btn.dataset.sleepDelta, 10)));
 });
 
-el.sleepValueBtn.addEventListener('click', () => openModal('sleep'));
+el.sleepValueBtn.addEventListener('click', () => {
+  if (!state.hasSnapshot) return;
+  openModal('sleep');
+});
 
 el.ratingBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    const r = parseInt(btn.dataset.rating, 10);
-    state.dayDraft.sleepQuality = (state.dayDraft.sleepQuality === r) ? null : r;
-    markDirty(['sleepQuality']);
-    vibrate(8);
-    renderDayPanel();
-  });
+  btn.addEventListener('click', () => toggleSleepQuality(parseInt(btn.dataset.rating, 10)));
 });
 
 document.querySelectorAll('[data-hr-delta]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const delta = parseInt(btn.dataset.hrDelta, 10);
-    const base = state.dayDraft.restingHr !== null ? state.dayDraft.restingHr : (getPreviousValue('restingHr') ?? 55);
-    state.dayDraft.restingHr = Math.max(30, Math.min(160, base + delta));
-    markDirty(['restingHr']);
-    vibrate(8);
-    renderDayPanel();
-  });
+  btn.addEventListener('click', () => adjustRestingHr(parseInt(btn.dataset.hrDelta, 10)));
 });
 
-el.hrValueBtn.addEventListener('click', () => openModal('hr'));
+el.hrValueBtn.addEventListener('click', () => {
+  if (!state.hasSnapshot) return;
+  openModal('hr');
+});
 
+// Aktivita a tréning (Relax nikdy nevynucuje Full Body A/B/C)
 el.activityBtns.forEach(btn => {
   btn.addEventListener('click', () => {
+    if (!state.hasSnapshot) return;
     const act = btn.dataset.activity;
-    state.dayDraft.activity = act;
+    const current = getEffectiveDay(state.activeKey);
+    let patch;
+    let label;
+
     if (act === 'Silový trening') {
-      state.dayDraft.training = true;
-      if (!state.dayDraft.workoutLabel) {
-        state.dayDraft.workoutLabel = defaultWorkoutForDate(state.activeKey);
-      }
+      const wLabel = current.workoutLabel || defaultWorkoutForDate(state.activeKey);
+      patch = { activity: 'Silový trening', training: true, workoutLabel: wLabel };
+      label = 'Silový · ' + wLabel;
     } else if (act === 'Kardio') {
-      state.dayDraft.training = true;
-      state.dayDraft.workoutLabel = null;
+      patch = { activity: 'Kardio', training: true, workoutLabel: null };
+      label = 'Aktivita: Kardio';
     } else {
-      state.dayDraft.training = false;
-      state.dayDraft.workoutLabel = null;
+      patch = { activity: 'Relax', training: false, workoutLabel: null };
+      label = 'Aktivita: Relax';
     }
-    markDirty(['activity', 'training', 'workoutLabel']);
+
     vibrate(10);
-    renderDayPanel();
+    applyDayPatch(patch, label, 'Uložené · aktivita');
   });
 });
 
 el.workoutBtns.forEach(btn => {
   btn.addEventListener('click', () => {
-    state.dayDraft.workoutLabel = btn.dataset.workout;
-    state.dayDraft.activity = 'Silový trening';
-    state.dayDraft.training = true;
-    markDirty(['activity', 'training', 'workoutLabel']);
+    if (!state.hasSnapshot) return;
+    const wLabel = btn.dataset.workout;
     vibrate(8);
-    renderDayPanel();
+    applyDayPatch(
+      { activity: 'Silový trening', training: true, workoutLabel: wLabel },
+      'Tréning: ' + wLabel,
+      'Uložené · tréning'
+    );
   });
 });
 
-el.saveDayBtn.addEventListener('click', handleSaveDay);
-
-// Modal events
-el.modalCancelBtn.addEventListener('click', closeModal);
+// Modál presného vstupu
+el.modalCancelBtn.addEventListener('click', () => closeModal(false));
 el.modalBackdrop.addEventListener('click', e => {
-  if (e.target === el.modalBackdrop) closeModal();
+  if (e.target === el.modalBackdrop) closeModal(false);
 });
 
 el.modalClearBtn.addEventListener('click', () => {
-  if (state.modalMode === 'weight') {
-    state.dayDraft.weight = null;
-    markDirty(['weight']);
-  } else if (state.modalMode === 'sleep') {
-    state.dayDraft.sleepDuration = null;
-    markDirty(['sleepDuration']);
-  } else if (state.modalMode === 'hr') {
-    state.dayDraft.restingHr = null;
-    markDirty(['restingHr']);
+  const mode = state.modalMode;
+  closeModal(false);
+  if (mode === 'weight') {
+    applyDayPatch({ weight: null }, 'Hmotnosť vymazaná', 'Uložené · hmotnosť');
+  } else if (mode === 'sleep') {
+    applyDayPatch({ sleepDuration: null }, 'Spánok vymazaný', 'Uložené · spánok');
+  } else if (mode === 'hr') {
+    applyDayPatch({ restingHr: null }, 'Tep vymazaný', 'Uložené · tep');
   }
-  closeModal();
-  renderDayPanel();
 });
 
 el.modalForm.addEventListener('submit', e => {
@@ -1426,7 +1872,7 @@ el.modalForm.addEventListener('submit', e => {
       showToast('Maximum je ' + formatNum(state.maxSteps) + ' krokov.');
       return;
     }
-    closeModal();
+    closeModal(false);
     handleSetSteps(val);
     return;
   }
@@ -1437,10 +1883,9 @@ el.modalForm.addEventListener('submit', e => {
       showToast('Zadaj hmotnosť medzi 30 a 250 kg.');
       return;
     }
-    state.dayDraft.weight = Math.round(num * 10) / 10;
-    markDirty(['weight']);
-    closeModal();
-    renderDayPanel();
+    const rounded = Math.round(num * 10) / 10;
+    closeModal(false);
+    applyDayPatch({ weight: rounded }, 'Hmotnosť: ' + formatWeight(rounded) + ' kg', 'Uložené · hmotnosť');
     return;
   }
 
@@ -1451,10 +1896,9 @@ el.modalForm.addEventListener('submit', e => {
       showToast('Zadaj čas vo formáte napr. 7:45.');
       return;
     }
-    state.dayDraft.sleepDuration = minutesToSleep(mins);
-    markDirty(['sleepDuration']);
-    closeModal();
-    renderDayPanel();
+    const formatted = minutesToSleep(mins);
+    closeModal(false);
+    applyDayPatch({ sleepDuration: formatted }, 'Spánok: ' + formatted, 'Uložené · spánok');
     return;
   }
 
@@ -1468,10 +1912,8 @@ el.modalForm.addEventListener('submit', e => {
       showToast('Tep musí byť medzi 30 a 160 bpm.');
       return;
     }
-    state.dayDraft.restingHr = hr;
-    markDirty(['restingHr']);
-    closeModal();
-    renderDayPanel();
+    closeModal(false);
+    applyDayPatch({ restingHr: hr }, 'Pokojový tep: ' + hr + ' bpm', 'Uložené · tep');
   }
 });
 
@@ -1501,13 +1943,6 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-window.addEventListener('beforeunload', e => {
-  if (state.dayDirtyKeys.size > 0) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
-
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1515,6 +1950,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // Init
+state.dayMode = loadDayMode();
 state.config = loadConfig();
 state.queue = loadQueue();
 
@@ -1533,11 +1969,10 @@ if (state.config) {
   showApp();
   if (state.hasSnapshot) {
     handleShortcuts();
-    loadDayDraft(true);
     render();
   } else {
     rebuildDateWindow(null);
-    loadDayDraft(true);
+    render();
   }
   loadData(state.hasSnapshot);
 } else {
