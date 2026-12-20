@@ -46,7 +46,7 @@ const state = {
   retryAttempt: 0,
   hasSnapshot: false,
   lastLoadedAt: 0,
-  syncText: 'Načítavam tabuľku…',
+  syncText: 'Načítavam…',
   syncKind: 'idle',
   dayDraft: null,
   dayDirtyKeys: new Set(),
@@ -80,13 +80,11 @@ const el = {
 
   panelSteps: document.getElementById('panelSteps'),
   dateLabel: document.getElementById('dateLabel'),
-  rowPill: document.getElementById('rowPill'),
   stepCountBtn: document.getElementById('stepCountBtn'),
   stepCount: document.getElementById('stepCount'),
   progressFill: document.getElementById('progressFill'),
   progressStatus: document.getElementById('progressStatus'),
   progressPct: document.getElementById('progressPct'),
-  goalFillBtn: document.getElementById('goalFillBtn'),
   recentGrid: document.getElementById('recentGrid'),
   stepButtons: Array.from(document.querySelectorAll('.step-btn')),
 
@@ -485,7 +483,7 @@ function setSync(text, kind) {
   el.statusDot.className = 'dot ' + (kind === 'idle' ? '' : kind);
 }
 
-function updateSyncIndicator(activeDay) {
+function updateSyncIndicator() {
   if (state.queue.length > 0) {
     if (!navigator.onLine) {
       setSync('Offline · ' + state.queue.length + ' čaká', 'saving');
@@ -501,10 +499,8 @@ function updateSyncIndicator(activeDay) {
     return;
   }
   if (state.syncKind === 'error') return;
-  if (activeDay && activeDay.row) {
-    setSync('Pripojené · riadok ' + activeDay.row, 'ok');
-  } else if (state.hasSnapshot) {
-    setSync('Pripojené', 'ok');
+  if (state.hasSnapshot) {
+    setSync('Uložené', 'ok');
   }
 }
 
@@ -547,7 +543,7 @@ function render() {
     el.missingBanner.hidden = true;
   }
 
-  updateSyncIndicator(activeDay);
+  updateSyncIndicator();
 
   if (state.activeTab === 'steps') {
     renderStepsPanel(activeDay);
@@ -558,7 +554,6 @@ function render() {
 
 function renderStepsPanel(day) {
   el.dateLabel.textContent = day.label;
-  el.rowPill.textContent = day.row ? 'riadok ' + day.row : 'nový riadok';
   el.stepCount.textContent = formatNum(day.steps);
 
   const pct = Math.round((day.steps / state.goal) * 100);
@@ -575,19 +570,14 @@ function renderStepsPanel(day) {
     el.progressStatus.textContent = extra > 0
       ? 'Cieľ splnený (+' + formatNum(extra) + ')'
       : 'Cieľ splnený';
-    el.goalFillBtn.hidden = true;
   } else {
     const missing = state.goal - day.steps;
     el.progressStatus.className = '';
     el.progressStatus.textContent = 'Chýba ' + formatNum(missing) + ' krokov';
-    el.goalFillBtn.hidden = false;
-    const goalK = state.goal % 1000 === 0 ? (state.goal / 1000) + 'k' : formatNum(state.goal);
-    el.goalFillBtn.textContent = 'Doplniť do ' + goalK + ' (+' + formatNum(missing) + ')';
   }
 
   const controlsReady = state.hasSnapshot;
   el.stepButtons.forEach(b => { b.disabled = !controlsReady; });
-  el.goalFillBtn.disabled = !controlsReady;
   el.stepCountBtn.disabled = !controlsReady;
 
   renderRecentChart();
@@ -613,16 +603,23 @@ function renderRecentChart() {
     const slot = document.createElement('div');
     slot.className = 'bar-slot';
 
+    const track = document.createElement('div');
+    track.className = 'bar-track';
+
     const fill = document.createElement('div');
-    fill.className = 'bar-fill' + (item.steps >= state.goal ? ' goal-met' : '');
-    const hPct = item.steps > 0 ? Math.max(8, Math.round((item.steps / maxVal) * 100)) : 5;
+    let fillCls = 'bar-fill';
+    if (item.steps > 0) fillCls += ' has-steps';
+    if (item.steps >= state.goal) fillCls += ' goal-met';
+    fill.className = fillCls;
+    const hPct = item.steps > 0 ? Math.max(6, Math.round((item.steps / maxVal) * 100)) : 0;
     fill.style.height = hPct + '%';
 
     const dayEl = document.createElement('div');
     dayEl.className = 'bar-day' + (item.isToday ? ' today' : '');
     dayEl.textContent = item.dayShort;
 
-    slot.appendChild(fill);
+    track.appendChild(fill);
+    slot.appendChild(track);
     col.appendChild(valEl);
     col.appendChild(slot);
     col.appendChild(dayEl);
@@ -854,7 +851,7 @@ async function loadData(silent) {
 
   showApp();
   if (!silent && !state.hasSnapshot) {
-    setSync('Načítavam tabuľku…', 'saving');
+    setSync('Načítavam…', 'saving');
   } else if (!silent && navigator.onLine) {
     setSync('Obnovujem…', 'saving');
   }
@@ -872,7 +869,7 @@ async function loadData(silent) {
   try {
     const data = await apiCall(state.config, { action: 'get' });
     applyServerSnapshot(data);
-    setSync('Pripojené', 'ok');
+    setSync('Uložené', 'ok');
     render();
   } catch (err) {
     if (err instanceof AuthError) {
@@ -946,8 +943,7 @@ async function flushQueue() {
       render();
       flushQueue();
     } else {
-      const activeDay = getEffectiveDay(state.activeKey);
-      setSync(activeDay && activeDay.row ? 'Uložené · riadok ' + activeDay.row : 'Uložené', 'ok');
+      setSync('Uložené', 'ok');
       render();
     }
   } catch (err) {
@@ -1182,7 +1178,7 @@ el.setupForm.addEventListener('submit', async e => {
     el.tokenInput.value = '';
     showApp();
     applyServerSnapshot(data);
-    setSync('Pripojené', 'ok');
+    setSync('Uložené', 'ok');
     render();
     showToast('Pripojené');
     if (state.queue.length > 0) flushQueue();
@@ -1234,13 +1230,6 @@ el.navDay.addEventListener('click', () => switchTab('day'));
 el.stepCountBtn.addEventListener('click', () => {
   if (!state.hasSnapshot) return;
   openModal('steps');
-});
-
-el.goalFillBtn.addEventListener('click', () => {
-  const day = getEffectiveDay(state.activeKey);
-  if (day.steps >= state.goal) return;
-  const diff = state.goal - day.steps;
-  handleSetSteps(state.goal, 'Doplnené do cieľa (+' + formatNum(diff) + ')');
 });
 
 el.stepButtons.forEach(btn => {
