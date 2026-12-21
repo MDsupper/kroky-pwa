@@ -685,66 +685,81 @@ body.setup-open .app-scroll {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  height: 92px;
-  padding-top: 2px;
+  height: 100px;
+  padding: 0;
 }
 
+/* Linka cieľa leží na presnej súradnici 10 000 (nastavené JS podľa toho, či je týždeň nad 10k) */
 .chart-goal-line {
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
-  border-top: 1.5px dashed rgba(24, 106, 75, 0.72);
+  bottom: 72px;
+  height: 0;
+  border-top: 1.5px dashed rgba(24, 106, 75, 0.58);
   pointer-events: none;
-  z-index: 2;
+  z-index: 1;
 }
 
 .bar-slot-btn {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  position: relative;
+  display: block;
   width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 48px;
-  padding: 2px 2px;
-  border: 1.5px solid transparent;
-  border-radius: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
+  z-index: 0;
 }
 
 .bar-slot-btn:active {
   background: var(--surface-subtle);
 }
 
+/* Výber používa inset box-shadow namiesto border/padding, aby neposúval výšku stĺpcov */
 .bar-slot-btn.selected {
   background: var(--surface-subtle);
-  border-color: rgba(20, 20, 19, 0.25);
+  box-shadow: inset 0 0 0 1.5px rgba(20, 20, 19, 0.22);
 }
 
+/* Pozadie pre rozsah 0..10 000: horná hrana sedí presne na .chart-goal-line */
 .bar-track {
-  width: 100%;
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  width: calc(100% - 10px);
   max-width: 24px;
-  height: 100%;
-  border-radius: 3px 3px 5px 5px;
+  height: 68px;
+  border-radius: 4px;
   background: #EAE9E3;
-  display: flex;
-  align-items: flex-end;
-  overflow: hidden;
+  z-index: 2;
+  pointer-events: none;
 }
 
 .bar-slot-btn.selected .bar-track {
   background: #DFDED7;
 }
 
+/* Výplň môže plynulo presiahnuť hornú hranu .bar-track pri hodnotách > 10 000 */
 .bar-fill {
-  width: 100%;
-  height: 0%;
-  border-radius: 3px 3px 0 0;
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  width: calc(100% - 10px);
+  max-width: 24px;
+  height: 0;
+  border-radius: 4px;
   background: var(--ink);
-  transition: height 0.25s ease, background 0.25s ease;
+  z-index: 3;
+  pointer-events: none;
+  transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease;
 }
 
 .bar-fill.has-steps {
@@ -753,7 +768,6 @@ body.setup-open .app-scroll {
 
 .bar-fill.goal-met {
   background: var(--accent);
-  border-radius: 2px 2px 0 0;
 }
 
 .bar-day-btn {
@@ -1508,4 +1522,181 @@ body.editor-open .toast.show {
   .chip-btn {
     font-size: 12.5px;
   }
+}
+
+/* Animácie oslavy cieľa 10 000 krokov a poklesu hmotnosti */
+.celebration-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.celebration-pill {
+  position: fixed;
+  left: 50%;
+  top: calc(max(20px, env(safe-area-inset-top)) + 56px);
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(20, 20, 19, 0.22);
+  animation: celebration-pill-pop 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.celebration-pill.is-weight {
+  background: var(--accent);
+}
+
+.celebration-emoji {
+  position: fixed;
+  left: var(--ox, 50%);
+  top: var(--oy, 38%);
+  font-size: var(--sz, 24px);
+  line-height: 1;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: celebration-burst var(--dur, 1.5s) cubic-bezier(0.16, 0.84, 0.32, 1) var(--delay, 0s) forwards;
+}
+
+.celebration-confetti {
+  position: fixed;
+  left: var(--ox, 50%);
+  top: var(--oy, 38%);
+  width: var(--cw, 7px);
+  height: var(--ch, 11px);
+  border-radius: 2px;
+  background: var(--cc, #186A4B);
+  will-change: transform, opacity;
+  animation: celebration-confetti-fall var(--dur, 1.7s) cubic-bezier(0.18, 0.8, 0.35, 1) var(--delay, 0s) forwards;
+}
+
+.celebration-confetti.is-dot {
+  border-radius: 50%;
+}
+
+.celebrate-pop {
+  animation: card-celebrate-pop 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.celebrate-weight-pulse {
+  animation: weight-drop-pulse 0.65s ease-out;
+}
+
+@keyframes celebration-pill-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-10px) scale(0.86);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1.04);
+  }
+  24% {
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px) scale(0.95);
+  }
+}
+
+@keyframes celebration-burst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--tx, 0px) * 0.45), calc(-50% + var(--ty, -90px) * 0.72)) scale(1.18) rotate(calc(var(--rot, 0deg) * 0.4));
+  }
+  65% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, -90px))) scale(1) rotate(var(--rot, 0deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx, 0px) * 1.15), calc(-50% + var(--ty, -90px) + 120px)) scale(0.85) rotate(calc(var(--rot, 0deg) * 1.35));
+  }
+}
+
+@keyframes celebration-confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--tx, 0px) * 0.75), calc(-50% + var(--ty, -80px))) scale(1) rotate(calc(var(--rot, 180deg) * 0.7));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, -80px) + 210px)) scale(0.8) rotate(var(--rot, 180deg));
+  }
+}
+
+@keyframes card-celebrate-pop {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(24, 106, 75, 0);
+  }
+  35% {
+    transform: scale(1.018);
+    box-shadow: 0 0 0 4px rgba(24, 106, 75, 0.22);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(24, 106, 75, 0);
+  }
+}
+
+@keyframes weight-drop-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(24, 106, 75, 0.35);
+    border-color: var(--accent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(24, 106, 75, 0.18);
+    border-color: var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(24, 106, 75, 0);
+    border-color: var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celebration-emoji,
+  .celebration-confetti {
+    display: none;
+  }
+
+  .celebration-pill {
+    animation: celebration-pill-fade 2s ease forwards;
+  }
+
+  .celebrate-pop,
+  .celebrate-weight-pulse {
+    animation: none;
+  }
+}
+
+@keyframes celebration-pill-fade {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
 }

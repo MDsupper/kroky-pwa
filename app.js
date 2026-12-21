@@ -57,7 +57,8 @@ const state = {
   editorTriggerEl: null,
   modalMode: null,
   overlayStack: [],
-  ignoringPopState: false
+  ignoringPopState: false,
+  lastWeightBurstAt: 0
 };
 
 const el = {
@@ -165,7 +166,9 @@ const el = {
 
   toast: document.getElementById('toast'),
   toastText: document.getElementById('toastText'),
-  toastUndoBtn: document.getElementById('toastUndoBtn')
+  toastUndoBtn: document.getElementById('toastUndoBtn'),
+  celebrationLayer: document.getElementById('celebrationLayer'),
+  heroCard: document.querySelector('.hero-card')
 };
 
 let toastTimer = null;
@@ -497,6 +500,21 @@ function getPreviousValue(field) {
   return state.defaults[field] ?? null;
 }
 
+// Hľadá poslednú zaznamenanú váhu striktne PRED zadaným dňom (bez fallbacku na dnešný default)
+function getPreviousWeightBefore(dateKey) {
+  if (!dateKey) return null;
+  const idx = state.recentKeys.indexOf(dateKey);
+  if (idx > 0) {
+    for (let i = idx - 1; i >= 0; i--) {
+      const d = getEffectiveDay(state.recentKeys[i]);
+      if (d.weight !== null && d.weight !== undefined && isFinite(d.weight)) {
+        return d.weight;
+      }
+    }
+  }
+  return null;
+}
+
 function showSetup(errorMessage, canCancel) {
   closeSimpleEditor(false);
   closeModal(false);
@@ -684,6 +702,16 @@ function renderRecentChart() {
   if (!state.recentKeys.length) return;
 
   const items = state.recentKeys.map(k => getEffectiveDay(k));
+  const maxSteps = Math.max(0, ...items.map(d => d.steps || 0));
+  const hasBonus = maxSteps > goalVal;
+
+  // Pás má 100px: spodný okraj stĺpcov je 4px.
+  // Ak žiadny deň neprekročí 10k, zóna 0..10k využije 88px (linka na bottom: 92px).
+  // Ak je aspoň jeden deň nad 10k, zóna 0..10k je 68px (linka na bottom: 72px) a nad ňou je 24px pre presah nad cieľ.
+  const BASE_BOTTOM = 4;
+  const GOAL_TRACK_H = hasBonus ? 68 : 88;
+  const BONUS_MAX_H = hasBonus ? 24 : 0;
+  const BONUS_SCALE_MAX = Math.max(Math.round(goalVal * 0.25), maxSteps - goalVal, 1);
 
   const valsRow = document.createElement('div');
   valsRow.className = 'recent-vals-row';
@@ -694,6 +722,7 @@ function renderRecentChart() {
 
   const goalLine = document.createElement('div');
   goalLine.className = 'chart-goal-line';
+  goalLine.style.bottom = (BASE_BOTTOM + GOAL_TRACK_H) + 'px';
   goalLine.setAttribute('aria-hidden', 'true');
   barsBand.appendChild(goalLine);
 
@@ -717,26 +746,34 @@ function renderRecentChart() {
 
     const track = document.createElement('span');
     track.className = 'bar-track';
+    track.style.bottom = BASE_BOTTOM + 'px';
+    track.style.height = GOAL_TRACK_H + 'px';
 
     const fill = document.createElement('span');
     let fillCls = 'bar-fill';
     if (item.steps > 0) fillCls += ' has-steps';
     if (isGoalMet) fillCls += ' goal-met';
     fill.className = fillCls;
+    fill.style.bottom = BASE_BOTTOM + 'px';
 
-    let hPct = 0;
+    let hPx = 0;
     if (item.steps > 0) {
       if (isGoalMet) {
-        hPct = 100;
+        const extra = Math.max(0, item.steps - goalVal);
+        const bonusPx = (hasBonus && extra > 0)
+          ? Math.max(3, Math.min(BONUS_MAX_H, Math.round((extra / BONUS_SCALE_MAX) * BONUS_MAX_H)))
+          : 0;
+        hPx = GOAL_TRACK_H + bonusPx;
       } else {
-        // Strop je cieľ (10 000): 6 500 -> presne 65 %, pod cieľom max 99 %
-        hPct = Math.min(99, Math.round((item.steps / goalVal) * 100));
+        // 6 500 -> presne 65 % výšky pásma 0..10 000 (pod cieľom max 99 %)
+        const ratioPct = Math.min(99, Math.round((item.steps / goalVal) * 100));
+        hPx = Math.max(4, Math.round((ratioPct / 100) * GOAL_TRACK_H));
       }
     }
-    fill.style.height = hPct + '%';
+    fill.style.height = hPx + 'px';
 
-    track.appendChild(fill);
     slotBtn.appendChild(track);
+    slotBtn.appendChild(fill);
     slotBtn.addEventListener('click', () => {
       switchActiveDate(item.key);
       vibrate(8);
@@ -911,6 +948,134 @@ function renderDayPanel(activeDay) {
 // ---------------------------------------------------------------------------
 // Auto-save pre hodnoty dňa (okamžite uloží cez offline frontu)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Oslavy (10 000 krokov a pokles hmotnosti)
+// ---------------------------------------------------------------------------
+function restartAnimClass(node, className) {
+  if (!node) return;
+  node.classList.remove(className);
+  void node.offsetWidth;
+  node.classList.add(className);
+  setTimeout(() => node.classList.remove(className), 750);
+}
+
+function prefersReducedMotion() {
+  try {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch (_) {
+    return false;
+  }
+}
+
+function spawnCelebration(options) {
+  const layer = el.celebrationLayer;
+  if (!layer) return;
+
+  const pill = document.createElement('div');
+  pill.className = 'celebration-pill' + (options.isWeight ? ' is-weight' : '');
+  pill.textContent = options.text;
+  layer.appendChild(pill);
+  setTimeout(() => pill.remove(), 2400);
+
+  if (prefersReducedMotion()) return;
+
+  const originX = options.originX || '50%';
+  const originY = options.originY || '36%';
+  const emojis = options.emojis || ['🎉', '🎊', '🥳'];
+  const emojiCount = options.emojiCount || 8;
+  const confettiCount = options.confettiCount || 20;
+  const palette = options.palette || ['#186A4B', '#2EA06D', '#E0A030', '#141413', '#E87A5D'];
+
+  for (let i = 0; i < emojiCount; i++) {
+    const node = document.createElement('span');
+    node.className = 'celebration-emoji';
+    node.textContent = emojis[i % emojis.length];
+    const spread = emojiCount > 1 ? (i / (emojiCount - 1)) * 2 - 1 : 0;
+    const tx = Math.round(spread * 135 + (Math.random() * 28 - 14));
+    const ty = Math.round(-(65 + Math.random() * 90));
+    const rot = Math.round((Math.random() * 80 - 40) + spread * 25);
+    const sz = Math.round(22 + Math.random() * 10);
+    const dur = (1.35 + Math.random() * 0.45).toFixed(2);
+    const delay = (Math.random() * 0.14).toFixed(2);
+
+    node.style.setProperty('--ox', originX);
+    node.style.setProperty('--oy', originY);
+    node.style.setProperty('--tx', tx + 'px');
+    node.style.setProperty('--ty', ty + 'px');
+    node.style.setProperty('--rot', rot + 'deg');
+    node.style.setProperty('--sz', sz + 'px');
+    node.style.setProperty('--dur', dur + 's');
+    node.style.setProperty('--delay', delay + 's');
+
+    layer.appendChild(node);
+    setTimeout(() => node.remove(), 2200);
+  }
+
+  for (let i = 0; i < confettiCount; i++) {
+    const piece = document.createElement('span');
+    piece.className = 'celebration-confetti' + (i % 3 === 0 ? ' is-dot' : '');
+    const tx = Math.round((Math.random() - 0.5) * 280);
+    const ty = Math.round(-(55 + Math.random() * 115));
+    const rot = Math.round((Math.random() > 0.5 ? 1 : -1) * (180 + Math.random() * 320));
+    const cw = i % 3 === 0 ? 7 : 6;
+    const ch = i % 3 === 0 ? 7 : Math.round(9 + Math.random() * 5);
+    const dur = (1.45 + Math.random() * 0.55).toFixed(2);
+    const delay = (Math.random() * 0.18).toFixed(2);
+
+    piece.style.setProperty('--ox', originX);
+    piece.style.setProperty('--oy', originY);
+    piece.style.setProperty('--tx', tx + 'px');
+    piece.style.setProperty('--ty', ty + 'px');
+    piece.style.setProperty('--rot', rot + 'deg');
+    piece.style.setProperty('--cw', cw + 'px');
+    piece.style.setProperty('--ch', ch + 'px');
+    piece.style.setProperty('--cc', palette[i % palette.length]);
+    piece.style.setProperty('--dur', dur + 's');
+    piece.style.setProperty('--delay', delay + 's');
+
+    layer.appendChild(piece);
+    setTimeout(() => piece.remove(), 2400);
+  }
+}
+
+function triggerStepsCelebration() {
+  restartAnimClass(el.heroCard, 'celebrate-pop');
+  spawnCelebration({
+    text: '🥳 Cieľ ' + formatNum(state.goal) + ' splnený! 🎉',
+    isWeight: false,
+    originX: '50%',
+    originY: '32%',
+    emojis: ['🥳', '🎉', '🎊'],
+    emojiCount: 9,
+    confettiCount: 24,
+    palette: ['#186A4B', '#2EA06D', '#E0A030', '#141413', '#E87A5D']
+  });
+}
+
+function triggerWeightCelebration(diffKg, fullBurst) {
+  restartAnimClass(el.simpleWeightCard, 'celebrate-weight-pulse');
+  restartAnimClass(el.weightValueBtn, 'celebrate-weight-pulse');
+  restartAnimClass(el.editorValueBtn, 'celebrate-weight-pulse');
+
+  if (!fullBurst) return;
+
+  const now = Date.now();
+  if (now - state.lastWeightBurstAt < 2500) return;
+  state.lastWeightBurstAt = now;
+
+  vibrate([12, 35, 22]);
+  spawnCelebration({
+    text: '🎉 −' + formatWeight(diffKg) + ' kg oproti minulej! 🥳',
+    isWeight: true,
+    originX: '50%',
+    originY: '40%',
+    emojis: ['🎉', '🥳', '✨', '📉'],
+    emojiCount: 7,
+    confettiCount: 16,
+    palette: ['#186A4B', '#2EA06D', '#76D4A6', '#E0A030']
+  });
+}
+
 function applyDayPatch(patch, toastLabel, flashLabel) {
   if (!state.hasSnapshot || !state.activeKey) return;
   const targetKey = state.activeKey;
@@ -929,8 +1094,21 @@ function applyDayPatch(patch, toastLabel, flashLabel) {
   }
   if (!changed) return;
 
+  const hasWeight = Object.prototype.hasOwnProperty.call(patch, 'weight');
+  const prevDayWeight = hasWeight ? getPreviousWeightBefore(targetKey) : null;
+
   flashDaySaved(flashLabel || 'Uložené');
   enqueueDayOp(targetKey, patch, prevFields, toastLabel);
+
+  if (hasWeight && patch.weight !== null && prevDayWeight !== null && patch.weight < prevDayWeight) {
+    const diffKg = Math.round((prevDayWeight - patch.weight) * 10) / 10;
+    const prevToday = prevFields.weight;
+    const crossedBelow = prevToday === null || prevToday >= prevDayWeight;
+    const wentLower = prevToday !== null && patch.weight < prevToday;
+    if (crossedBelow || wentLower) {
+      triggerWeightCelebration(diffKg, crossedBelow);
+    }
+  }
 }
 
 function adjustWeight(delta) {
@@ -1499,8 +1677,9 @@ function handleAddDelta(delta, dateKeyOverride) {
   const wasClamped = rawNext < 0;
   const nextSteps = Math.max(0, rawNext);
 
-  if (prevSteps < state.goal && nextSteps >= state.goal) {
-    vibrate([12, 40, 18]);
+  const crossedGoal = prevSteps < state.goal && nextSteps >= state.goal;
+  if (crossedGoal) {
+    vibrate([18, 45, 25, 45, 30]);
   } else {
     vibrate(12);
   }
@@ -1511,6 +1690,10 @@ function handleAddDelta(delta, dateKeyOverride) {
     { kind: 'add', dateKey: targetKey, prevSteps: prevSteps, delta: delta, wasClamped: wasClamped },
     label
   );
+
+  if (crossedGoal) {
+    triggerStepsCelebration();
+  }
 }
 
 function handleSetSteps(value, customMsg) {
@@ -1520,8 +1703,9 @@ function handleSetSteps(value, customMsg) {
   const prevSteps = current.steps;
   if (value === prevSteps) return;
 
-  if (prevSteps < state.goal && value >= state.goal) {
-    vibrate([12, 40, 18]);
+  const crossedGoal = prevSteps < state.goal && value >= state.goal;
+  if (crossedGoal) {
+    vibrate([18, 45, 25, 45, 30]);
   } else {
     vibrate(14);
   }
@@ -1531,6 +1715,10 @@ function handleSetSteps(value, customMsg) {
     { kind: 'set', dateKey: targetKey, prevSteps: prevSteps },
     customMsg || ('Nastavené na ' + formatNum(value))
   );
+
+  if (crossedGoal) {
+    triggerStepsCelebration();
+  }
 }
 
 function handleUndo() {
